@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import { Bell, Search, User } from "lucide-react";
+import { Bell, Search } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import { AuthButtons } from "@/components/AuthButtons";
 
 export function TopBar() {
   return (
@@ -33,21 +33,7 @@ export function TopBar() {
           <Bell className="h-4 w-4" />
         </button>
 
-        <button
-          type="button"
-          className="hidden rounded-full border border-[#2a2a2a] p-2 text-[#c8c8c8] hover:border-[#FF3038]/50 hover:text-white sm:inline-flex"
-          aria-label="Profile"
-          title="Sign in required — auth coming later"
-        >
-          <User className="h-4 w-4" />
-        </button>
-
-        <Link
-          href="/auth/sign-in"
-          className="rounded-full bg-[#FF3038] px-3 py-1.5 text-sm font-semibold text-white glow-red-sm hover:bg-[#c41e26]"
-        >
-          Sign in
-        </Link>
+        <AuthButtons />
       </div>
     </header>
   );
