@@ -3,6 +3,7 @@
 import { auth } from "@/lib/auth/server";
 import { ensureGamerProfile, ProfileError, validateUsername } from "@/lib/profiles";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 
 export type AuthFormState = { error: string } | null;
 
@@ -61,10 +62,14 @@ export async function signUpWithEmail(
     }
   }
 
+  revalidatePath("/", "layout");
+  revalidatePath("/account");
   redirect("/");
 }
 
 export async function signOutAction(): Promise<void> {
   await auth.signOut();
+  revalidatePath("/", "layout");
+  revalidatePath("/account");
   redirect("/");
 }

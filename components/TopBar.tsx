@@ -2,9 +2,8 @@
 
 import { Bell, Search } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
-import { AuthButtons } from "@/components/AuthButtons";
 
-export function TopBar() {
+export function TopBar({ authSlot }: { authSlot: React.ReactNode }) {
   return (
     <header className="sticky top-0 z-30 border-b border-[#2a2a2a] bg-[#090909]/95 backdrop-blur">
       <div className="flex items-center gap-3 px-3 py-2.5 sm:px-4">
@@ -33,7 +32,7 @@ export function TopBar() {
           <Bell className="h-4 w-4" />
         </button>
 
-        <AuthButtons />
+        {authSlot}
       </div>
     </header>
   );

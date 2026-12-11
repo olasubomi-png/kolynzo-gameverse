@@ -3,6 +3,7 @@
 import { auth } from "@/lib/auth/server";
 import { ensureGamerProfile } from "@/lib/profiles";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import type { AuthFormState } from "@/app/auth/sign-up/actions";
 
 export async function signInWithEmail(
@@ -34,5 +35,7 @@ export async function signInWithEmail(
     });
   }
 
+  revalidatePath("/", "layout");
+  revalidatePath("/account");
   redirect("/");
 }
