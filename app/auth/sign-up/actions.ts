@@ -1,7 +1,7 @@
 "use server";
 
 import { auth } from "@/lib/auth/server";
-import { ensureGamerProfile } from "@/lib/profiles";
+import { ensureGamerProfile, ProfileError, validateUsername } from "@/lib/profiles";
 import { redirect } from "next/navigation";
 
 export type AuthFormState = { error: string } | null;
@@ -24,6 +24,12 @@ export async function signUpWithEmail(
   if (!name) {
     return { error: "Display name is required." };
   }
+  if (username) {
+    const invalid = validateUsername(username);
+    if (invalid) {
+      return { error: invalid };
+    }
+  }
 
   const { data, error } = await auth.signUp.email({
     email,
@@ -37,11 +43,22 @@ export async function signUpWithEmail(
 
   const userId = data?.user?.id;
   if (userId) {
-    await ensureGamerProfile({
-      authUserId: userId,
-      email,
-      name: username || name,
-    });
+    try {
+      await ensureGamerProfile({
+        authUserId: userId,
+        email,
+        name,
+        username: username || null,
+      });
+    } catch (err) {
+      if (err instanceof ProfileError) {
+        return { error: err.message };
+      }
+      return {
+        error:
+          "Account was created, but profile setup failed. Sign in and try again.",
+      };
+    }
   }
 
   redirect("/");
