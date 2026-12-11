@@ -10,7 +10,7 @@ export default function Page() {
         <BrandLogo size="lg" />
         <h1 className="mt-4 text-2xl font-bold text-white">Join KOLYNZO</h1>
         <p className="mt-2 text-sm text-[#8a8a8a]">
-          YOUR GAME. YOUR PEOPLE. YOUR UNIVERSE.
+          Different games, One passion, One community.
         </p>
         <p className="mt-3 text-xs text-[#c8c8c8]">Create-account layout only. No accounts are registered in Phase 1.</p>
       </div>

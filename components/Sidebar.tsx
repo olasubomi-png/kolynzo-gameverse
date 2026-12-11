@@ -60,7 +60,7 @@ export function Sidebar() {
       </nav>
       <div className="border-t border-[#2a2a2a] px-4 py-4">
         <p className="text-[10px] uppercase tracking-[0.14em] text-[#8a8a8a]">
-          Your game. Your people. Your universe.
+          Different games, One passion, One community.
         </p>
       </div>
     </aside>

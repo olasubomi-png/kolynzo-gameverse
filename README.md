@@ -2,7 +2,7 @@
 
 Premium gaming social platform — Phase 1 website foundation.
 
-**Tagline:** YOUR GAME. YOUR PEOPLE. YOUR UNIVERSE.
+**Tagline:** Different games, One passion, One community.
 
 ## Stack
 

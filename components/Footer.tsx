@@ -8,7 +8,7 @@ export function Footer() {
         <div className="max-w-sm">
           <BrandLogo size="md" showWordmark />
           <p className="mt-3 text-sm text-[#8a8a8a]">
-            YOUR GAME. YOUR PEOPLE. YOUR UNIVERSE.
+            Different games, One passion, One community.
           </p>
           <p className="mt-2 text-xs text-[#8a8a8a]">
             Premium gaming social platform — Phase 1 foundation.

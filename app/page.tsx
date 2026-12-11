@@ -51,7 +51,7 @@ export default function HomePage() {
           </Link>
         </div>
         <p className="mt-4 text-xs text-[#8a8a8a]">
-          Tagline: YOUR GAME. YOUR PEOPLE. YOUR UNIVERSE.
+          Tagline: Different games, One passion, One community.
         </p>
       </section>
 

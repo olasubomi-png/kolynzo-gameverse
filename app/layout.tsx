@@ -19,7 +19,7 @@ export const metadata: Metadata = {
     template: "%s · KOLYNZO GAMEVERSE",
   },
   description:
-    "YOUR GAME. YOUR PEOPLE. YOUR UNIVERSE. Premium gaming social platform.",
+    "Different games, One passion, One community. Premium gaming social platform.",
 };
 
 export const viewport = {
