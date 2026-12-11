@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+:root {
+  --kg-black: #090909;
+  --kg-red: #ff3038;
+  --kg-red-dim: #c41e26;
+  --kg-white: #ffffff;
+  --kg-silver: #c8c8c8;
+  --kg-muted: #8a8a8a;
+  --kg-panel: #121212;
+  --kg-panel-2: #1a1a1a;
+  --kg-border: #2a2a2a;
+  --background: #090909;
+  --foreground: #ffffff;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-kg-black: var(--kg-black);
+  --color-kg-red: var(--kg-red);
+  --color-kg-red-dim: var(--kg-red-dim);
+  --color-kg-white: var(--kg-white);
+  --color-kg-silver: var(--kg-silver);
+  --color-kg-muted: var(--kg-muted);
+  --color-kg-panel: var(--kg-panel);
+  --color-kg-panel-2: var(--kg-panel-2);
+  --color-kg-border: var(--kg-border);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--kg-black);
+  color: var(--kg-white);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  min-height: 100dvh;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--kg-red) 40%, transparent);
+  color: white;
+}
+
+/* Subtle red glow utility */
+.glow-red {
+  box-shadow: 0 0 20px color-mix(in srgb, var(--kg-red) 35%, transparent);
+}
+
+.glow-red-sm {
+  box-shadow: 0 0 12px color-mix(in srgb, var(--kg-red) 25%, transparent);
+}
+
+.card-hover {
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card-hover:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--kg-red) 50%, var(--kg-border));
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--kg-red) 12%, transparent);
+}
+
+input,
+button,
+textarea,
+select {
+  font: inherit;
+}
+
+/* Hide scrollbar on mobile nav drawers without breaking scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
