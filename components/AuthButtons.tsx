@@ -10,6 +10,7 @@ type SessionUser = {
   name?: string | null;
   email?: string | null;
   image?: string | null;
+  username?: string | null;
 };
 
 type Props = {
@@ -81,15 +82,24 @@ export function AuthButtons({ initialUser = null }: Props) {
 
   if (user) {
     const label = user.name || user.email || "Account";
+    const profileHref = user.username ? `/u/${user.username}` : "/account";
     return (
-      <Link
-        href="/account"
-        className="inline-flex items-center gap-1.5 rounded-full border border-[#2a2a2a] px-2.5 py-1.5 text-sm text-[#c8c8c8] hover:border-[#FF3038]/50 hover:text-white"
-        title={label}
-      >
-        <User className="h-4 w-4 shrink-0" aria-hidden />
-        <span className="hidden max-w-[8rem] truncate sm:inline">{label}</span>
-      </Link>
+      <div className="flex items-center gap-1.5">
+        <Link
+          href={profileHref}
+          className="inline-flex items-center gap-1.5 rounded-full border border-[#2a2a2a] px-2.5 py-1.5 text-sm text-[#c8c8c8] hover:border-[#FF3038]/50 hover:text-white"
+          title={label}
+        >
+          <User className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="hidden max-w-[8rem] truncate sm:inline">{label}</span>
+        </Link>
+        <Link
+          href="/account"
+          className="hidden rounded-full border border-[#2a2a2a] px-2.5 py-1.5 text-xs text-[#8a8a8a] hover:text-white sm:inline"
+        >
+          Edit
+        </Link>
+      </div>
     );
   }
 

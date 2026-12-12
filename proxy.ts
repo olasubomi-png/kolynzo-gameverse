@@ -15,6 +15,7 @@ export default auth.middleware({
     "/messages",
     "/auth/sign-in",
     "/auth/sign-up",
+    "/u",
     "/api/auth",
   ],
 });
