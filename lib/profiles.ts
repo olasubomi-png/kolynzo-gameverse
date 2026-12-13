@@ -14,6 +14,27 @@ export type GamerProfile = {
   updatedAt: string;
 };
 
+/** Safe fields for non-owners viewing a private profile. */
+export type PublicProfileView = {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  isPrivate: boolean;
+  createdAt: string;
+  bio: string | null;
+  coverUrl: string | null;
+  favoriteGames: string[];
+  restricted: boolean;
+};
+
+export type FollowRequestRow = {
+  id: string;
+  status: string;
+  createdAt: string;
+  requester: Pick<GamerProfile, "id" | "username" | "displayName" | "avatarUrl">;
+};
+
 export class ProfileError extends Error {
   constructor(message: string) {
     super(message);
@@ -79,18 +100,18 @@ export function sanitizeDisplayName(name: string): string {
   return name.trim().slice(0, 48);
 }
 
+/** Only http(s) URLs — never store base64/data URLs in the database. */
 export function sanitizeImageUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   const t = url.trim();
   if (!t) return null;
-  if (t.startsWith("data:image/")) {
-    if (t.length > 400_000) {
-      throw new ProfileError("Image is too large. Use a smaller image or an image URL.");
-    }
-    return t;
+  if (t.startsWith("data:")) {
+    throw new ProfileError(
+      "Inline images are not stored. Upload an image file instead."
+    );
   }
-  if (!/^https?:\/\//i.test(t)) {
-    throw new ProfileError("Image must be an https URL or an uploaded image.");
+  if (!/^https:\/\//i.test(t)) {
+    throw new ProfileError("Image URL must use HTTPS.");
   }
   if (t.length > 2048) {
     throw new ProfileError("Image URL is too long.");
@@ -109,6 +130,42 @@ export function normalizeFavoriteGames(input: unknown): string[] {
   return out.slice(0, 7);
 }
 
+export function toPublicView(
+  profile: GamerProfile,
+  opts: { isOwner: boolean; isApprovedFollower: boolean }
+): PublicProfileView {
+  const canSeeDetails =
+    opts.isOwner || !profile.isPrivate || opts.isApprovedFollower;
+
+  if (canSeeDetails) {
+    return {
+      id: profile.id,
+      username: profile.username,
+      displayName: profile.displayName,
+      avatarUrl: profile.avatarUrl,
+      coverUrl: profile.coverUrl,
+      bio: profile.bio,
+      isPrivate: profile.isPrivate,
+      favoriteGames: profile.favoriteGames,
+      createdAt: profile.createdAt,
+      restricted: false,
+    };
+  }
+
+  return {
+    id: profile.id,
+    username: profile.username,
+    displayName: profile.displayName,
+    avatarUrl: profile.avatarUrl,
+    coverUrl: null,
+    bio: null,
+    isPrivate: true,
+    favoriteGames: [],
+    createdAt: profile.createdAt,
+    restricted: true,
+  };
+}
+
 export async function ensureGamerProfile(input: {
   authUserId: string;
   email?: string | null;
@@ -125,9 +182,7 @@ export async function ensureGamerProfile(input: {
     if (existing.rows[0]) return mapRow(existing.rows[0]);
 
     const emailLocal = (input.email || "").split("@")[0] || "gamer";
-    const displayName = sanitizeDisplayName(
-      input.name || emailLocal || "Gamer"
-    );
+    const displayName = sanitizeDisplayName(input.name || emailLocal || "Gamer");
 
     let preferred = (input.username || "").trim();
     if (preferred) {
@@ -208,6 +263,7 @@ export async function getProfileByUsername(
   }
 }
 
+/** Approved follows only. */
 export async function getFollowCounts(profileId: string): Promise<{
   followers: number;
   following: number;
@@ -243,27 +299,69 @@ export async function isFollowing(
   }
 }
 
-export async function followUser(
-  followerId: string,
-  followingId: string
-): Promise<void> {
-  if (followerId === followingId) {
+export async function getPendingRequest(
+  requesterId: string,
+  targetId: string
+): Promise<{ id: string } | null> {
+  try {
+    const res = await query(
+      `SELECT id FROM gamer_follow_requests
+       WHERE requester_id = $1 AND target_id = $2 AND status = 'pending'
+       LIMIT 1`,
+      [requesterId, targetId]
+    );
+    return res.rows[0] ? { id: String(res.rows[0].id) } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function followOrRequest(
+  me: GamerProfile,
+  target: GamerProfile
+): Promise<"following" | "requested"> {
+  if (me.id === target.id) {
     throw new ProfileError("You cannot follow yourself.");
   }
+  if (await isFollowing(me.id, target.id)) {
+    return "following";
+  }
+
+  if (target.isPrivate) {
+    const existing = await getPendingRequest(me.id, target.id);
+    if (existing) return "requested";
+    try {
+      await query(
+        `INSERT INTO gamer_follow_requests (requester_id, target_id, status)
+         VALUES ($1, $2, 'pending')`,
+        [me.id, target.id]
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.includes("uq_follow_request_pending") || msg.includes("unique")) {
+        return "requested";
+      }
+      if (msg.includes("gamer_follow_requests")) {
+        throw new ProfileError(
+          "Follow requests table missing. Apply migrations/003_follow_requests.sql."
+        );
+      }
+      throw new ProfileError("Could not send follow request.");
+    }
+    return "requested";
+  }
+
   try {
     await query(
       `INSERT INTO gamer_follows (follower_id, following_id)
        VALUES ($1, $2)
        ON CONFLICT DO NOTHING`,
-      [followerId, followingId]
+      [me.id, target.id]
     );
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "";
-    if (msg.includes("gamer_follows_no_self")) {
-      throw new ProfileError("You cannot follow yourself.");
-    }
+  } catch {
     throw new ProfileError("Could not follow this gamer.");
   }
+  return "following";
 }
 
 export async function unfollowUser(
@@ -274,6 +372,119 @@ export async function unfollowUser(
     `DELETE FROM gamer_follows WHERE follower_id = $1 AND following_id = $2`,
     [followerId, followingId]
   );
+  // Cancel pending request if any
+  try {
+    await query(
+      `UPDATE gamer_follow_requests
+       SET status = 'cancelled', updated_at = NOW()
+       WHERE requester_id = $1 AND target_id = $2 AND status = 'pending'`,
+      [followerId, followingId]
+    );
+  } catch {
+    /* table may not exist yet */
+  }
+}
+
+export async function cancelFollowRequest(
+  requesterId: string,
+  targetId: string
+): Promise<void> {
+  await query(
+    `UPDATE gamer_follow_requests
+     SET status = 'cancelled', updated_at = NOW()
+     WHERE requester_id = $1 AND target_id = $2 AND status = 'pending'`,
+    [requesterId, targetId]
+  );
+}
+
+export async function respondToFollowRequest(input: {
+  ownerProfileId: string;
+  requestId: string;
+  approve: boolean;
+}): Promise<void> {
+  const { withTransaction } = await import("@/lib/db");
+  await withTransaction(async (client) => {
+    const res = await client.query(
+      `SELECT * FROM gamer_follow_requests
+       WHERE id = $1 AND target_id = $2 AND status = 'pending'
+       FOR UPDATE`,
+      [input.requestId, input.ownerProfileId]
+    );
+    const row = res.rows[0];
+    if (!row) throw new ProfileError("Request not found.");
+
+    const requesterId = String(row.requester_id);
+    if (requesterId === input.ownerProfileId) {
+      throw new ProfileError("Invalid request.");
+    }
+
+    if (input.approve) {
+      await client.query(
+        `UPDATE gamer_follow_requests
+         SET status = 'approved', updated_at = NOW()
+         WHERE id = $1`,
+        [input.requestId]
+      );
+      await client.query(
+        `INSERT INTO gamer_follows (follower_id, following_id)
+         VALUES ($1, $2)
+         ON CONFLICT DO NOTHING`,
+        [requesterId, input.ownerProfileId]
+      );
+    } else {
+      await client.query(
+        `UPDATE gamer_follow_requests
+         SET status = 'rejected', updated_at = NOW()
+         WHERE id = $1`,
+        [input.requestId]
+      );
+    }
+  });
+}
+
+export async function listIncomingFollowRequests(
+  ownerProfileId: string
+): Promise<FollowRequestRow[]> {
+  try {
+    const res = await query(
+      `SELECT r.id, r.status, r.created_at,
+              p.id AS pid, p.username, p.display_name, p.avatar_url
+       FROM gamer_follow_requests r
+       JOIN gamer_profiles p ON p.id = r.requester_id
+       WHERE r.target_id = $1 AND r.status = 'pending'
+       ORDER BY r.created_at DESC
+       LIMIT 50`,
+      [ownerProfileId]
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      status: String(r.status),
+      createdAt: new Date(String(r.created_at)).toISOString(),
+      requester: {
+        id: String(r.pid),
+        username: String(r.username),
+        displayName: String(r.display_name),
+        avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
+      },
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function countIncomingFollowRequests(
+  ownerProfileId: string
+): Promise<number> {
+  try {
+    const res = await query<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM gamer_follow_requests
+       WHERE target_id = $1 AND status = 'pending'`,
+      [ownerProfileId]
+    );
+    return res.rows[0]?.n ?? 0;
+  } catch {
+    return 0;
+  }
 }
 
 export async function listFollowers(profileId: string, limit = 50) {
@@ -369,11 +580,6 @@ export async function updateOwnProfile(
     const msg = err instanceof Error ? err.message : "";
     if (msg.includes("unique") || msg.includes("duplicate")) {
       throw new ProfileError("That username is already taken.");
-    }
-    if (msg.includes("favorite_games") || msg.includes("cover_url") || msg.includes("is_private")) {
-      throw new ProfileError(
-        "Profile columns missing. Apply migrations/002_profile_phase2.sql in Neon."
-      );
     }
     throw new ProfileError("Could not save profile.");
   }

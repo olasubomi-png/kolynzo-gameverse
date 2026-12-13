@@ -5,9 +5,11 @@ import { FollowButton } from "@/components/FollowButton";
 import {
   ensureGamerProfile,
   getFollowCounts,
+  getPendingRequest,
   getProfileByAuthUserId,
   getProfileByUsername,
   isFollowing,
+  toPublicView,
 } from "@/lib/profiles";
 
 type Props = { params: Promise<{ username: string }> };
@@ -18,7 +20,9 @@ export async function generateMetadata({ params }: Props) {
   if (!profile) return { title: "Gamer not found" };
   return {
     title: `${profile.displayName} (@${profile.username})`,
-    description: profile.bio || `${profile.displayName} on KOLYNZO GAMEVERSE`,
+    description: profile.isPrivate
+      ? `${profile.displayName} on KOLYNZO GAMEVERSE`
+      : profile.bio || `${profile.displayName} on KOLYNZO GAMEVERSE`,
   };
 }
 
@@ -39,22 +43,35 @@ export default async function PublicProfilePage({ params }: Props) {
   }
 
   const isOwner = viewerProfile?.id === profile.id;
-  const counts = await getFollowCounts(profile.id);
-  const following =
+  const approvedFollower =
     viewerProfile && !isOwner
       ? await isFollowing(viewerProfile.id, profile.id)
       : false;
+  const pending =
+    viewerProfile && !isOwner
+      ? await getPendingRequest(viewerProfile.id, profile.id)
+      : null;
 
-  const hidePrivateDetails = profile.isPrivate && !isOwner;
+  const view = toPublicView(profile, {
+    isOwner: Boolean(isOwner),
+    isApprovedFollower: Boolean(approvedFollower),
+  });
+
+  const counts = await getFollowCounts(profile.id);
+  const canSeeLists = isOwner || !profile.isPrivate || approvedFollower;
+
+  let followState: "none" | "following" | "requested" = "none";
+  if (approvedFollower) followState = "following";
+  else if (pending) followState = "requested";
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 pb-8">
       <div className="overflow-hidden rounded-2xl border border-[#2a2a2a] bg-[#121212]">
         <div className="relative h-36 bg-[#1a1a1a] sm:h-48">
-          {profile.coverUrl ? (
+          {view.coverUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={profile.coverUrl}
+              src={view.coverUrl}
               alt=""
               className="h-full w-full object-cover"
             />
@@ -67,28 +84,28 @@ export default async function PublicProfilePage({ params }: Props) {
           )}
         </div>
 
-        <div className="relative px-4 pb-6 pt-0 sm:px-6">
+        <div className="relative px-4 pb-6 sm:px-6">
           <div className="-mt-12 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="flex items-end gap-4">
               <div className="h-24 w-24 overflow-hidden rounded-full border-4 border-[#121212] bg-[#1a1a1a]">
-                {profile.avatarUrl ? (
+                {view.avatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={profile.avatarUrl}
+                    src={view.avatarUrl}
                     alt=""
                     className="h-full w-full object-cover"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center text-2xl font-bold text-[#FF3038]">
-                    {profile.displayName.slice(0, 1).toUpperCase()}
+                    {view.displayName.slice(0, 1).toUpperCase()}
                   </div>
                 )}
               </div>
               <div className="pb-1">
                 <h1 className="text-xl font-bold text-white sm:text-2xl">
-                  {profile.displayName}
+                  {view.displayName}
                 </h1>
-                <p className="text-sm text-[#8a8a8a]">@{profile.username}</p>
+                <p className="text-sm text-[#8a8a8a]">@{view.username}</p>
               </div>
             </div>
 
@@ -103,7 +120,7 @@ export default async function PublicProfilePage({ params }: Props) {
               ) : session?.user ? (
                 <FollowButton
                   username={profile.username}
-                  initiallyFollowing={following}
+                  initialState={followState}
                 />
               ) : (
                 <Link
@@ -117,38 +134,46 @@ export default async function PublicProfilePage({ params }: Props) {
           </div>
 
           <div className="mt-4 flex flex-wrap gap-4 text-sm">
-            <Link
-              href={`/u/${profile.username}/followers`}
-              className="text-[#c8c8c8] hover:text-white"
-            >
-              <strong className="text-white">{counts.followers}</strong> Followers
-            </Link>
-            <Link
-              href={`/u/${profile.username}/following`}
-              className="text-[#c8c8c8] hover:text-white"
-            >
-              <strong className="text-white">{counts.following}</strong> Following
-            </Link>
+            {canSeeLists ? (
+              <>
+                <Link
+                  href={`/u/${profile.username}/followers`}
+                  className="text-[#c8c8c8] hover:text-white"
+                >
+                  <strong className="text-white">{counts.followers}</strong>{" "}
+                  Followers
+                </Link>
+                <Link
+                  href={`/u/${profile.username}/following`}
+                  className="text-[#c8c8c8] hover:text-white"
+                >
+                  <strong className="text-white">{counts.following}</strong>{" "}
+                  Following
+                </Link>
+              </>
+            ) : (
+              <span className="text-[#8a8a8a]">Follow lists are private</span>
+            )}
             <span className="text-[#8a8a8a]">
-              Joined {new Date(profile.createdAt).toLocaleDateString()}
+              Joined {new Date(view.createdAt).toLocaleDateString()}
             </span>
-            {profile.isPrivate ? (
+            {view.isPrivate ? (
               <span className="rounded-full border border-[#2a2a2a] px-2 py-0.5 text-xs text-[#FF3038]">
                 Private
               </span>
             ) : null}
           </div>
 
-          {hidePrivateDetails ? (
+          {view.restricted ? (
             <p className="mt-6 rounded-xl border border-[#2a2a2a] bg-[#1a1a1a] p-4 text-sm text-[#c8c8c8]">
-              This profile is private. Follow request features can be expanded
-              later; limited information is shown.
+              This profile is private. Send a follow request to see more when the
+              owner approves.
             </p>
           ) : (
             <>
-              {profile.bio ? (
+              {view.bio ? (
                 <p className="mt-4 whitespace-pre-wrap text-sm text-[#c8c8c8]">
-                  {profile.bio}
+                  {view.bio}
                 </p>
               ) : (
                 <p className="mt-4 text-sm text-[#8a8a8a]">No bio yet.</p>
@@ -158,11 +183,11 @@ export default async function PublicProfilePage({ params }: Props) {
                 <h2 className="text-sm font-semibold uppercase tracking-wide text-[#8a8a8a]">
                   Favourite games
                 </h2>
-                {profile.favoriteGames.length === 0 ? (
+                {view.favoriteGames.length === 0 ? (
                   <p className="mt-2 text-sm text-[#8a8a8a]">None selected.</p>
                 ) : (
                   <ul className="mt-2 flex flex-wrap gap-2">
-                    {profile.favoriteGames.map((g) => (
+                    {view.favoriteGames.map((g) => (
                       <li
                         key={g}
                         className="rounded-full border border-[#2a2a2a] px-3 py-1 text-xs text-white"
@@ -179,8 +204,8 @@ export default async function PublicProfilePage({ params }: Props) {
                   Gaming activity
                 </h2>
                 <p className="mt-2 text-sm text-[#8a8a8a]">
-                  Activity stats will connect to live platform data in a later
-                  phase. Counts above are real follow data only.
+                  Activity stats will connect later. Follower counts reflect
+                  approved follows only.
                 </p>
               </section>
             </>

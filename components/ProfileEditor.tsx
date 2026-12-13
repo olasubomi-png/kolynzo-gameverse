@@ -16,21 +16,6 @@ type Props = {
   };
 };
 
-async function fileToDataUrl(file: File): Promise<string> {
-  if (!file.type.startsWith("image/")) {
-    throw new Error("File must be an image.");
-  }
-  if (file.size > 280_000) {
-    throw new Error("Image must be under ~280KB for direct upload.");
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("Could not read image."));
-    reader.readAsDataURL(file);
-  });
-}
-
 export function ProfileEditor({ initial }: Props) {
   const router = useRouter();
   const [displayName, setDisplayName] = useState(initial.displayName);
@@ -43,6 +28,7 @@ export function ProfileEditor({ initial }: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState<"avatar" | "cover" | null>(null);
 
   function toggleGame(g: string) {
     setGames((prev) =>
@@ -50,16 +36,26 @@ export function ProfileEditor({ initial }: Props) {
     );
   }
 
-  async function onFile(
-    file: File | null,
-    setter: (v: string) => void
-  ) {
+  async function onFile(file: File | null, kind: "avatar" | "cover") {
     if (!file) return;
+    setUploading(kind);
+    setError(null);
     try {
-      const dataUrl = await fileToDataUrl(file);
-      setter(dataUrl);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Upload failed");
+      const fd = new FormData();
+      fd.set("file", file);
+      fd.set("kind", kind);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Upload failed");
+        return;
+      }
+      if (kind === "avatar") setAvatarUrl(data.url);
+      else setCoverUrl(data.url);
+    } catch {
+      setError("Upload failed");
+    } finally {
+      setUploading(null);
     }
   }
 
@@ -98,7 +94,10 @@ export function ProfileEditor({ initial }: Props) {
   }
 
   return (
-    <form onSubmit={onSave} className="space-y-5 rounded-2xl border border-[#2a2a2a] bg-[#121212] p-5">
+    <form
+      onSubmit={onSave}
+      className="space-y-5 rounded-2xl border border-[#2a2a2a] bg-[#121212] p-5"
+    >
       {(error || message) && (
         <div
           className={`rounded-lg px-3 py-2 text-sm ${
@@ -147,37 +146,43 @@ export function ProfileEditor({ initial }: Props) {
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block text-sm">
           <span className="mb-1 block font-medium text-[#c8c8c8]">
-            Avatar image URL or upload
+            Avatar (upload or HTTPS URL)
           </span>
           <input
-            value={avatarUrl.startsWith("data:") ? "" : avatarUrl}
+            value={avatarUrl}
             onChange={(e) => setAvatarUrl(e.target.value)}
             placeholder="https://…"
             className="mb-2 w-full rounded-lg border border-[#2a2a2a] bg-[#090909] px-3 py-2 text-sm text-white outline-none focus:border-[#FF3038]/60"
           />
           <input
             type="file"
-            accept="image/*"
-            onChange={(e) => void onFile(e.target.files?.[0] || null, setAvatarUrl)}
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            onChange={(e) => void onFile(e.target.files?.[0] || null, "avatar")}
             className="block w-full text-xs text-[#8a8a8a]"
           />
+          {uploading === "avatar" ? (
+            <p className="mt-1 text-xs text-[#8a8a8a]">Uploading…</p>
+          ) : null}
         </label>
         <label className="block text-sm">
           <span className="mb-1 block font-medium text-[#c8c8c8]">
-            Cover image URL or upload
+            Cover (upload or HTTPS URL)
           </span>
           <input
-            value={coverUrl.startsWith("data:") ? "" : coverUrl}
+            value={coverUrl}
             onChange={(e) => setCoverUrl(e.target.value)}
             placeholder="https://…"
             className="mb-2 w-full rounded-lg border border-[#2a2a2a] bg-[#090909] px-3 py-2 text-sm text-white outline-none focus:border-[#FF3038]/60"
           />
           <input
             type="file"
-            accept="image/*"
-            onChange={(e) => void onFile(e.target.files?.[0] || null, setCoverUrl)}
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            onChange={(e) => void onFile(e.target.files?.[0] || null, "cover")}
             className="block w-full text-xs text-[#8a8a8a]"
           />
+          {uploading === "cover" ? (
+            <p className="mt-1 text-xs text-[#8a8a8a]">Uploading…</p>
+          ) : null}
         </label>
       </div>
 
@@ -213,7 +218,7 @@ export function ProfileEditor({ initial }: Props) {
           onChange={(e) => setIsPrivate(e.target.checked)}
           className="accent-[#FF3038]"
         />
-        Private profile (only limited info visible to others)
+        Private profile (others must request to follow)
       </label>
 
       <button

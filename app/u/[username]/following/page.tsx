@@ -1,13 +1,40 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { getProfileByUsername, listFollowing } from "@/lib/profiles";
+import { notFound, redirect } from "next/navigation";
+import { auth } from "@/lib/auth/server";
+import {
+  ensureGamerProfile,
+  getProfileByAuthUserId,
+  getProfileByUsername,
+  isFollowing,
+  listFollowing,
+} from "@/lib/profiles";
 
 type Props = { params: Promise<{ username: string }> };
 
-export default async function FollowingPage({ params }: Props) {
+export default async function Page({ params }: Props) {
   const { username } = await params;
   const profile = await getProfileByUsername(username);
   if (!profile) notFound();
+
+  const { data: session } = await auth.getSession();
+  let viewer = null as Awaited<ReturnType<typeof getProfileByAuthUserId>>;
+  if (session?.user?.id) {
+    await ensureGamerProfile({
+      authUserId: session.user.id,
+      email: session.user.email,
+      name: session.user.name,
+    });
+    viewer = await getProfileByAuthUserId(session.user.id);
+  }
+
+  const isOwner = viewer?.id === profile.id;
+  const approved =
+    viewer && !isOwner ? await isFollowing(viewer.id, profile.id) : false;
+  const canSee = isOwner || !profile.isPrivate || approved;
+  if (!canSee) {
+    redirect(`/u/${profile.username}`);
+  }
+
   const list = await listFollowing(profile.id);
 
   return (

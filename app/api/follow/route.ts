@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth/server";
 import {
+  cancelFollowRequest,
   ensureGamerProfile,
-  followUser,
+  followOrRequest,
   getProfileByUsername,
   ProfileError,
   unfollowUser,
@@ -33,13 +34,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Gamer not found" }, { status: 404 });
     }
 
-    if (action === "unfollow") {
+    if (action === "unfollow" || action === "cancel") {
       await unfollowUser(me.id, target.id);
-      return NextResponse.json({ ok: true, following: false });
+      await cancelFollowRequest(me.id, target.id);
+      return NextResponse.json({ ok: true, state: "none" });
     }
 
-    await followUser(me.id, target.id);
-    return NextResponse.json({ ok: true, following: true });
+    const state = await followOrRequest(me, target);
+    return NextResponse.json({ ok: true, state });
   } catch (err) {
     if (err instanceof ProfileError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
