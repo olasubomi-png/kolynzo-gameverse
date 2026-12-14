@@ -6,16 +6,16 @@ import {
   Compass,
   Home,
   MessageSquare,
-  Radio,
-  Trophy,
+  Plus,
+  User,
 } from "lucide-react";
 
 const ITEMS = [
   { href: "/", label: "Home", icon: Home },
   { href: "/discover", label: "Discover", icon: Compass },
-  { href: "/live", label: "Live", icon: Radio },
-  { href: "/events", label: "Events", icon: Trophy },
-  { href: "/messages", label: "Chat", icon: MessageSquare },
+  { href: "/create", label: "Create", icon: Plus, create: true },
+  { href: "/messages", label: "Inbox", icon: MessageSquare },
+  { href: "/account", label: "Profile", icon: User },
 ] as const;
 
 export function MobileNav() {
@@ -29,16 +29,32 @@ export function MobileNav() {
           const active =
             item.href === "/"
               ? pathname === "/"
-              : pathname.startsWith(item.href);
+              : pathname.startsWith(item.href) ||
+                (item.href === "/account" && pathname.startsWith("/u/"));
+          const isCreate = "create" in item && item.create;
+
           return (
             <li key={item.href}>
               <Link
                 href={item.href}
                 className={`flex flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-medium ${
-                  active ? "text-[#FF3038]" : "text-[#8a8a8a]"
+                  isCreate
+                    ? "text-white"
+                    : active
+                      ? "text-[#FF3038]"
+                      : "text-[#8a8a8a]"
                 }`}
               >
-                <Icon className="h-5 w-5" aria-hidden />
+                {isCreate ? (
+                  <span className="flex h-8 w-10 items-center justify-center rounded-lg bg-[#FF3038] shadow-[0_0_12px_rgba(255,48,56,0.45)]">
+                    <Icon className="h-5 w-5 text-white" aria-hidden />
+                  </span>
+                ) : (
+                  <Icon
+                    className={`h-5 w-5 ${active ? "text-[#FF3038]" : ""}`}
+                    aria-hidden
+                  />
+                )}
                 {item.label}
               </Link>
             </li>

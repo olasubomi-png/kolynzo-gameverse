@@ -60,10 +60,10 @@ export function FollowButton({ username, initialState }: Props) {
                 : "follow"
           )
         }
-        className={`rounded-full px-4 py-2 text-sm font-semibold transition disabled:opacity-60 ${
+        className={`rounded-md px-4 py-1.5 text-sm font-semibold transition disabled:opacity-60 ${
           state === "none"
-            ? "bg-[#FF3038] text-white glow-red-sm hover:bg-[#c41e26]"
-            : "border border-[#2a2a2a] bg-[#1a1a1a] text-white hover:border-[#FF3038]/50"
+            ? "bg-[#FF3038] text-white hover:bg-[#c41e26]"
+            : "border border-[#2a2a2a] bg-[#121212] text-white hover:border-[#FF3038]/50"
         }`}
       >
         {busy ? "…" : label}

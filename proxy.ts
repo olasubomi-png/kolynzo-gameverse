@@ -8,6 +8,7 @@ export default auth.middleware({
   publicRoutes: [
     "/",
     "/discover",
+    "/create",
     "/live",
     "/communities",
     "/events",
