@@ -9,6 +9,7 @@ export default auth.middleware({
     "/",
     "/discover",
     "/create",
+    "/feed",
     "/live",
     "/communities",
     "/events",

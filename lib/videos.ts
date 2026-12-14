@@ -1,0 +1,192 @@
+import { query } from "@/lib/db";
+import type { FeedVideo } from "@/lib/video-types";
+
+export type { FeedVideo } from "@/lib/video-types";
+
+export class VideoError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "VideoError";
+  }
+}
+
+const MAX_CAPTION = 300;
+const MAX_GAME = 64;
+
+export function sanitizeCaption(v: string): string {
+  return v.trim().slice(0, MAX_CAPTION);
+}
+
+export function sanitizeGameTitle(v: string): string {
+  return v.trim().slice(0, MAX_GAME);
+}
+
+export async function createPublishedVideo(input: {
+  creatorId: string;
+  videoUrl: string;
+  caption: string;
+  gameTitle: string;
+  mimeType?: string | null;
+  byteSize?: number | null;
+}): Promise<{ id: string }> {
+  if (!input.videoUrl.startsWith("https://")) {
+    throw new VideoError("Video URL must be HTTPS.");
+  }
+  const caption = sanitizeCaption(input.caption);
+  const gameTitle = sanitizeGameTitle(input.gameTitle) || "Other";
+
+  try {
+    const res = await query(
+      `INSERT INTO gaming_videos (
+         creator_id, video_url, caption, game_title, visibility, status, mime_type, byte_size
+       ) VALUES ($1, $2, $3, $4, 'public', 'published', $5, $6)
+       RETURNING id`,
+      [
+        input.creatorId,
+        input.videoUrl,
+        caption,
+        gameTitle,
+        input.mimeType || null,
+        input.byteSize ?? null,
+      ]
+    );
+    return { id: String(res.rows[0].id) };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.includes("gaming_videos")) {
+      throw new VideoError(
+        "Videos table missing. Apply migrations/004_gaming_videos.sql in Neon."
+      );
+    }
+    throw new VideoError("Could not publish video.");
+  }
+}
+
+export async function listPublicFeed(opts: {
+  limit?: number;
+  cursor?: string | null;
+  viewerGamerId?: string | null;
+}): Promise<{ items: FeedVideo[]; nextCursor: string | null }> {
+  const limit = Math.min(Math.max(opts.limit ?? 10, 1), 30);
+  const cursor = opts.cursor || null;
+  const viewer = opts.viewerGamerId || null;
+
+  try {
+    const res = await query(
+      `SELECT
+         v.id, v.video_url, v.caption, v.game_title, v.created_at,
+         p.id AS pid, p.username, p.display_name, p.avatar_url, p.is_private,
+         (SELECT COUNT(*)::int FROM gaming_video_likes l WHERE l.video_id = v.id) AS like_count,
+         (SELECT COUNT(*)::int FROM gaming_video_comments c WHERE c.video_id = v.id) AS comment_count,
+         CASE WHEN $3::uuid IS NULL THEN FALSE
+              ELSE EXISTS (
+                SELECT 1 FROM gaming_video_likes l2
+                WHERE l2.video_id = v.id AND l2.gamer_id = $3::uuid
+              )
+         END AS liked_by_me
+       FROM gaming_videos v
+       JOIN gamer_profiles p ON p.id = v.creator_id
+       WHERE v.status = 'published'
+         AND v.visibility = 'public'
+         AND p.is_private = FALSE
+         AND ($1::timestamptz IS NULL OR v.created_at < $1::timestamptz)
+       ORDER BY v.created_at DESC
+       LIMIT $2`,
+      [cursor, limit, viewer]
+    );
+
+    const items: FeedVideo[] = res.rows.map((row) => ({
+      id: String(row.id),
+      videoUrl: String(row.video_url),
+      caption: String(row.caption || ""),
+      gameTitle: String(row.game_title || ""),
+      createdAt: new Date(String(row.created_at)).toISOString(),
+      likeCount: Number(row.like_count) || 0,
+      commentCount: Number(row.comment_count) || 0,
+      likedByMe: Boolean(row.liked_by_me),
+      creator: {
+        id: String(row.pid),
+        username: String(row.username),
+        displayName: String(row.display_name),
+        avatarUrl: row.avatar_url ? String(row.avatar_url) : null,
+      },
+    }));
+
+    const nextCursor =
+      items.length === limit ? items[items.length - 1].createdAt : null;
+    return { items, nextCursor };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.includes("gaming_videos") || msg.includes("does not exist")) {
+      return { items: [], nextCursor: null };
+    }
+    console.error("[listPublicFeed]", msg);
+    return { items: [], nextCursor: null };
+  }
+}
+
+export async function toggleLike(
+  videoId: string,
+  gamerId: string
+): Promise<{ liked: boolean; likeCount: number }> {
+  const existing = await query(
+    `SELECT 1 FROM gaming_video_likes WHERE video_id = $1 AND gamer_id = $2`,
+    [videoId, gamerId]
+  );
+  if (existing.rows[0]) {
+    await query(
+      `DELETE FROM gaming_video_likes WHERE video_id = $1 AND gamer_id = $2`,
+      [videoId, gamerId]
+    );
+  } else {
+    await query(
+      `INSERT INTO gaming_video_likes (video_id, gamer_id) VALUES ($1, $2)
+       ON CONFLICT DO NOTHING`,
+      [videoId, gamerId]
+    );
+  }
+  const count = await query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM gaming_video_likes WHERE video_id = $1`,
+    [videoId]
+  );
+  const liked = !(existing.rows[0]);
+  return { liked, likeCount: count.rows[0]?.n ?? 0 };
+}
+
+export async function addComment(input: {
+  videoId: string;
+  gamerId: string;
+  body: string;
+}): Promise<{ id: string }> {
+  const body = input.body.trim().slice(0, 500);
+  if (body.length < 1) throw new VideoError("Comment cannot be empty.");
+  const res = await query(
+    `INSERT INTO gaming_video_comments (video_id, gamer_id, body)
+     VALUES ($1, $2, $3) RETURNING id`,
+    [input.videoId, input.gamerId, body]
+  );
+  return { id: String(res.rows[0].id) };
+}
+
+export async function listComments(videoId: string, limit = 30) {
+  const res = await query(
+    `SELECT c.id, c.body, c.created_at,
+            p.username, p.display_name, p.avatar_url
+     FROM gaming_video_comments c
+     JOIN gamer_profiles p ON p.id = c.gamer_id
+     WHERE c.video_id = $1
+     ORDER BY c.created_at DESC
+     LIMIT $2`,
+    [videoId, limit]
+  );
+  return res.rows.map((r) => ({
+    id: String(r.id),
+    body: String(r.body),
+    createdAt: new Date(String(r.created_at)).toISOString(),
+    author: {
+      username: String(r.username),
+      displayName: String(r.display_name),
+      avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
+    },
+  }));
+}

@@ -23,7 +23,7 @@ export function MobileNav({ profileUsername = null }: Props) {
     : "/auth/sign-in";
 
   const items = [
-    { href: "/", label: "Home", icon: Home },
+    { href: "/feed", label: "Home", icon: Home },
     { href: "/discover", label: "Discover", icon: Compass },
     { href: "/create", label: "Create", icon: Plus, create: true as const },
     { href: "/messages", label: "Inbox", icon: MessageSquare },
@@ -39,8 +39,8 @@ export function MobileNav({ profileUsername = null }: Props) {
           const isProfile = "profile" in item && item.profile;
 
           let active = false;
-          if (item.href === "/") {
-            active = pathname === "/";
+          if (item.href === "/feed") {
+            active = pathname === "/feed" || pathname === "/";
           } else if (isProfile) {
             active =
               pathname.startsWith("/u/") || pathname.startsWith("/account");
