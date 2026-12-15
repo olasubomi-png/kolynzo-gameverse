@@ -32,6 +32,7 @@ export function VideoFeedClient({
   const [loadingMore, setLoadingMore] = useState(false);
   const [muted, setMuted] = useState(true);
   const [commentVideoId, setCommentVideoId] = useState<string | null>(null);
+  const [shareMsg, setShareMsg] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const loadMore = useCallback(async () => {
@@ -128,11 +129,20 @@ export function VideoFeedClient({
     try {
       if (navigator.share) {
         await navigator.share({ title: "KOLYNZO clip", text: caption, url });
+        setShareMsg(videoId);
       } else {
         await navigator.clipboard.writeText(url);
+        setShareMsg(videoId);
       }
+      setTimeout(() => setShareMsg((cur) => (cur === videoId ? null : cur)), 2000);
     } catch {
-      /* ignore */
+      try {
+        await navigator.clipboard.writeText(url);
+        setShareMsg(videoId);
+        setTimeout(() => setShareMsg((cur) => (cur === videoId ? null : cur)), 2000);
+      } catch {
+        /* ignore */
+      }
     }
   }
 
@@ -228,6 +238,9 @@ export function VideoFeedClient({
                 <span className="rounded-full bg-black/35 p-2 backdrop-blur-sm">
                   <Share2 className="h-6 w-6" />
                 </span>
+                <span className="mt-0.5 text-[10px] font-medium">
+                  {shareMsg === item.id ? "Copied" : "Share"}
+                </span>
               </button>
               <button
                 type="button"
@@ -298,6 +311,15 @@ export function VideoFeedClient({
           videoId={commentVideoId}
           signedIn={signedIn}
           onClose={() => setCommentVideoId(null)}
+          onCountChange={(count) => {
+            setItems((prev) =>
+              prev.map((it) =>
+                it.id === commentVideoId
+                  ? { ...it, commentCount: count }
+                  : it
+              )
+            );
+          }}
         />
       ) : null}
     </>

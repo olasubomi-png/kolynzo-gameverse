@@ -153,42 +153,176 @@ export async function toggleLike(
   return { liked, likeCount: count.rows[0]?.n ?? 0 };
 }
 
+export type VideoComment = {
+  id: string;
+  body: string;
+  createdAt: string;
+  parentId: string | null;
+  gamerId: string;
+  author: {
+    username: string;
+    displayName: string;
+    avatarUrl: string | null;
+  };
+};
+
 export async function addComment(input: {
   videoId: string;
   gamerId: string;
   body: string;
-}): Promise<{ id: string }> {
+  parentId?: string | null;
+}): Promise<VideoComment> {
   const body = input.body.trim().slice(0, 500);
   if (body.length < 1) throw new VideoError("Comment cannot be empty.");
-  const res = await query(
-    `INSERT INTO gaming_video_comments (video_id, gamer_id, body)
-     VALUES ($1, $2, $3) RETURNING id`,
-    [input.videoId, input.gamerId, body]
-  );
-  return { id: String(res.rows[0].id) };
+  const parentId = input.parentId || null;
+
+  if (parentId) {
+    const parent = await query(
+      `SELECT id, video_id, parent_id FROM gaming_video_comments WHERE id = $1`,
+      [parentId]
+    );
+    const prow = parent.rows[0];
+    if (!prow || String(prow.video_id) !== input.videoId) {
+      throw new VideoError("Reply target not found on this video.");
+    }
+    // Only one level of replies (reply to top-level or to a reply roots to top parent)
+  }
+
+  try {
+    const res = await query(
+      `INSERT INTO gaming_video_comments (video_id, gamer_id, body, parent_id)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, body, created_at, parent_id, gamer_id`,
+      [input.videoId, input.gamerId, body, parentId]
+    );
+    const row = res.rows[0];
+    const author = await query(
+      `SELECT username, display_name, avatar_url FROM gamer_profiles WHERE id = $1`,
+      [input.gamerId]
+    );
+    const a = author.rows[0];
+    return {
+      id: String(row.id),
+      body: String(row.body),
+      createdAt: new Date(String(row.created_at)).toISOString(),
+      parentId: row.parent_id ? String(row.parent_id) : null,
+      gamerId: String(row.gamer_id),
+      author: {
+        username: String(a.username),
+        displayName: String(a.display_name),
+        avatarUrl: a.avatar_url ? String(a.avatar_url) : null,
+      },
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    // Fallback if migration 005 not applied yet
+    if (msg.includes("parent_id") || msg.includes("column")) {
+      const res = await query(
+        `INSERT INTO gaming_video_comments (video_id, gamer_id, body)
+         VALUES ($1, $2, $3) RETURNING id, body, created_at, gamer_id`,
+        [input.videoId, input.gamerId, body]
+      );
+      const row = res.rows[0];
+      const author = await query(
+        `SELECT username, display_name, avatar_url FROM gamer_profiles WHERE id = $1`,
+        [input.gamerId]
+      );
+      const a = author.rows[0];
+      return {
+        id: String(row.id),
+        body: String(row.body),
+        createdAt: new Date(String(row.created_at)).toISOString(),
+        parentId: null,
+        gamerId: String(row.gamer_id),
+        author: {
+          username: String(a.username),
+          displayName: String(a.display_name),
+          avatarUrl: a.avatar_url ? String(a.avatar_url) : null,
+        },
+      };
+    }
+    throw err;
+  }
 }
 
-export async function listComments(videoId: string, limit = 30) {
+export async function listComments(
+  videoId: string,
+  limit = 100
+): Promise<VideoComment[]> {
+  try {
+    const res = await query(
+      `SELECT c.id, c.body, c.created_at, c.parent_id, c.gamer_id,
+              p.username, p.display_name, p.avatar_url
+       FROM gaming_video_comments c
+       JOIN gamer_profiles p ON p.id = c.gamer_id
+       WHERE c.video_id = $1
+       ORDER BY c.created_at ASC
+       LIMIT $2`,
+      [videoId, limit]
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      body: String(r.body),
+      createdAt: new Date(String(r.created_at)).toISOString(),
+      parentId: r.parent_id ? String(r.parent_id) : null,
+      gamerId: String(r.gamer_id),
+      author: {
+        username: String(r.username),
+        displayName: String(r.display_name),
+        avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
+      },
+    }));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.includes("parent_id")) {
+      const res = await query(
+        `SELECT c.id, c.body, c.created_at, c.gamer_id,
+                p.username, p.display_name, p.avatar_url
+         FROM gaming_video_comments c
+         JOIN gamer_profiles p ON p.id = c.gamer_id
+         WHERE c.video_id = $1
+         ORDER BY c.created_at ASC
+         LIMIT $2`,
+        [videoId, limit]
+      );
+      return res.rows.map((r) => ({
+        id: String(r.id),
+        body: String(r.body),
+        createdAt: new Date(String(r.created_at)).toISOString(),
+        parentId: null,
+        gamerId: String(r.gamer_id),
+        author: {
+          username: String(r.username),
+          displayName: String(r.display_name),
+          avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
+        },
+      }));
+    }
+    throw err;
+  }
+}
+
+export async function deleteComment(input: {
+  commentId: string;
+  gamerId: string;
+}): Promise<{ deleted: boolean; videoId: string | null }> {
   const res = await query(
-    `SELECT c.id, c.body, c.created_at,
-            p.username, p.display_name, p.avatar_url
-     FROM gaming_video_comments c
-     JOIN gamer_profiles p ON p.id = c.gamer_id
-     WHERE c.video_id = $1
-     ORDER BY c.created_at DESC
-     LIMIT $2`,
-    [videoId, limit]
+    `DELETE FROM gaming_video_comments
+     WHERE id = $1 AND gamer_id = $2
+     RETURNING id, video_id`,
+    [input.commentId, input.gamerId]
   );
-  return res.rows.map((r) => ({
-    id: String(r.id),
-    body: String(r.body),
-    createdAt: new Date(String(r.created_at)).toISOString(),
-    author: {
-      username: String(r.username),
-      displayName: String(r.display_name),
-      avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
-    },
-  }));
+  const row = res.rows[0];
+  if (!row) return { deleted: false, videoId: null };
+  return { deleted: true, videoId: String(row.video_id) };
+}
+
+export async function getCommentCount(videoId: string): Promise<number> {
+  const res = await query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM gaming_video_comments WHERE video_id = $1`,
+    [videoId]
+  );
+  return res.rows[0]?.n ?? 0;
 }
 
 
