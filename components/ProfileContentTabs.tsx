@@ -1,20 +1,80 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 import { Film, Heart, Bookmark, Radio, Repeat2 } from "lucide-react";
 
 const TABS = [
-  { id: "clips", label: "Clips", icon: Film },
+  { id: "clips", label: "Videos", icon: Film },
+  { id: "liked", label: "Liked", icon: Heart },
   { id: "live", label: "Live", icon: Radio },
   { id: "reposts", label: "Reposts", icon: Repeat2 },
   { id: "saved", label: "Saved", icon: Bookmark },
-  { id: "liked", label: "Liked", icon: Heart },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
 
-export function ProfileContentTabs({ restricted }: { restricted: boolean }) {
+type LikedItem = {
+  id: string;
+  videoUrl: string;
+  caption: string;
+  gameTitle: string;
+  likeCount: number;
+};
+
+type Props = {
+  restricted: boolean;
+  /** Only the profile owner may see Liked. */
+  isOwner: boolean;
+  username: string;
+};
+
+export function ProfileContentTabs({ restricted, isOwner, username }: Props) {
   const [tab, setTab] = useState<TabId>("clips");
+  const [liked, setLiked] = useState<LikedItem[] | null>(null);
+  const [likedError, setLikedError] = useState<string | null>(null);
+  const [likedLoading, setLikedLoading] = useState(false);
+
+  const loadLiked = useCallback(async () => {
+    if (!isOwner) return;
+    setLikedLoading(true);
+    setLikedError(null);
+    try {
+      const res = await fetch("/api/videos/liked", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        setLikedError("Could not load liked videos.");
+        setLiked([]);
+        return;
+      }
+      const data = await res.json();
+      setLiked(Array.isArray(data.items) ? data.items : []);
+    } catch {
+      setLikedError("Could not load liked videos.");
+      setLiked([]);
+    } finally {
+      setLikedLoading(false);
+    }
+  }, [isOwner]);
+
+  useEffect(() => {
+    if (tab === "liked" && isOwner) {
+      void loadLiked();
+    }
+  }, [tab, isOwner, loadLiked]);
+
+  // Refresh likes when returning to this tab after feed interactions
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === "visible" && tab === "liked" && isOwner) {
+        void loadLiked();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [tab, isOwner, loadLiked]);
 
   if (restricted) {
     return (
@@ -24,10 +84,12 @@ export function ProfileContentTabs({ restricted }: { restricted: boolean }) {
     );
   }
 
+  const visibleTabs = TABS.filter((t) => t.id !== "liked" || isOwner);
+
   return (
     <div className="mt-2">
       <div className="flex border-b border-[#2a2a2a]">
-        {TABS.map((t) => {
+        {visibleTabs.map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;
           return (
@@ -43,17 +105,24 @@ export function ProfileContentTabs({ restricted }: { restricted: boolean }) {
               aria-selected={active}
             >
               <Icon className="h-4 w-4" aria-hidden />
-              <span className="hidden xs:inline sm:inline">{t.label}</span>
+              <span>{t.label}</span>
             </button>
           );
         })}
       </div>
 
-      <div className="pt-4">
+      <div className="pt-3">
         {tab === "clips" ? (
-          <EmptyGrid
-            title="No clips yet"
-            body="When this gamer uploads short clips, they will appear in a portrait grid here. No placeholder videos are shown."
+          <EmptyState
+            title="No videos yet"
+            body={`When @${username} publishes clips, they will appear in a grid here.`}
+          />
+        ) : tab === "liked" && isOwner ? (
+          <LikedGrid
+            items={liked}
+            loading={likedLoading}
+            error={likedError}
+            onRetry={() => void loadLiked()}
           />
         ) : tab === "live" ? (
           <EmptyState
@@ -65,18 +134,77 @@ export function ProfileContentTabs({ restricted }: { restricted: boolean }) {
             title="No reposts"
             body="Reposted clips will show up in this tab."
           />
-        ) : tab === "saved" ? (
+        ) : (
           <EmptyState
             title="Saved is private"
             body="Saved items stay with the owner and are not published as public content."
           />
-        ) : (
-          <EmptyState
-            title="No likes recorded"
-            body="Liked content will list here when the likes system is available. Count stays at real database values only."
-          />
         )}
       </div>
+    </div>
+  );
+}
+
+function LikedGrid({
+  items,
+  loading,
+  error,
+  onRetry,
+}: {
+  items: LikedItem[] | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  if (loading && items === null) {
+    return (
+      <p className="py-10 text-center text-sm text-[#8a8a8a]">Loading likes…</p>
+    );
+  }
+  if (error) {
+    return (
+      <div className="py-8 text-center">
+        <p className="text-sm text-red-300">{error}</p>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-2 text-xs font-semibold text-[#FF3038]"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+  if (!items || items.length === 0) {
+    return (
+      <EmptyState
+        title="No liked videos yet"
+        body="Like clips in the feed and they will show up here. Only you can see this tab."
+      />
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-3 gap-0.5">
+      {items.map((v) => (
+        <Link
+          key={v.id}
+          href={`/feed#${v.id}`}
+          className="relative aspect-[9/16] overflow-hidden bg-[#151515]"
+        >
+          <video
+            src={v.videoUrl}
+            muted
+            playsInline
+            preload="metadata"
+            className="h-full w-full object-cover"
+          />
+          <span className="absolute bottom-1 left-1 flex items-center gap-0.5 rounded bg-black/55 px-1 text-[10px] text-white">
+            <Heart className="h-3 w-3 fill-white" />
+            {v.likeCount}
+          </span>
+        </Link>
+      ))}
     </div>
   );
 }
@@ -88,30 +216,6 @@ function EmptyState({ title, body }: { title: string; body: string }) {
       <p className="mx-auto mt-2 max-w-sm text-xs leading-relaxed text-[#8a8a8a]">
         {body}
       </p>
-    </div>
-  );
-}
-
-function EmptyGrid({ title, body }: { title: string; body: string }) {
-  return (
-    <div>
-      <div
-        className="grid grid-cols-3 gap-0.5"
-        aria-hidden
-      >
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div
-            key={i}
-            className="aspect-[9/16] bg-[#151515]"
-          />
-        ))}
-      </div>
-      <div className="-mt-[min(70vw,28rem)] relative z-10 flex flex-col items-center justify-center px-4 py-16 text-center">
-        <p className="text-sm font-semibold text-white drop-shadow">{title}</p>
-        <p className="mt-2 max-w-xs text-xs text-[#b7b7b7] drop-shadow">
-          {body}
-        </p>
-      </div>
     </div>
   );
 }

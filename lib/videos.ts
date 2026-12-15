@@ -190,3 +190,48 @@ export async function listComments(videoId: string, limit = 30) {
     },
   }));
 }
+
+
+/** Videos this gamer has liked (owner-only surface). */
+export async function listLikedVideos(
+  gamerId: string,
+  limit = 48
+): Promise<
+  {
+    id: string;
+    videoUrl: string;
+    caption: string;
+    gameTitle: string;
+    createdAt: string;
+    likeCount: number;
+  }[]
+> {
+  try {
+    const res = await query(
+      `SELECT
+         v.id, v.video_url, v.caption, v.game_title, v.created_at,
+         (SELECT COUNT(*)::int FROM gaming_video_likes l WHERE l.video_id = v.id) AS like_count
+       FROM gaming_video_likes lk
+       JOIN gaming_videos v ON v.id = lk.video_id
+       WHERE lk.gamer_id = $1
+         AND v.status = 'published'
+       ORDER BY lk.created_at DESC
+       LIMIT $2`,
+      [gamerId, limit]
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      videoUrl: String(r.video_url),
+      caption: String(r.caption || ""),
+      gameTitle: String(r.game_title || ""),
+      createdAt: new Date(String(r.created_at)).toISOString(),
+      likeCount: Number(r.like_count) || 0,
+    }));
+  } catch (err) {
+    console.error(
+      "[listLikedVideos]",
+      err instanceof Error ? err.message : err
+    );
+    return [];
+  }
+}

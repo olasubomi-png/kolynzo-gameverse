@@ -1,13 +1,11 @@
-import Link from "next/link";
-import { auth } from "@/lib/auth/server";
 import { Suspense } from "react";
+import { auth } from "@/lib/auth/server";
 import { VideoFeedClient } from "@/components/VideoFeedClient";
-import { CommentsPanel } from "@/components/CommentsPanel";
-import { listPublicFeed } from "@/lib/videos";
 import {
   ensureGamerProfile,
   getProfileByAuthUserId,
 } from "@/lib/profiles";
+import { listPublicFeed } from "@/lib/videos";
 
 export const metadata = { title: "Feed" };
 
@@ -24,26 +22,19 @@ export default async function FeedPage() {
     viewerGamerId = me?.id ?? null;
   }
 
-  const feed = await listPublicFeed({
-    limit: 10,
+  const { items, nextCursor } = await listPublicFeed({
     viewerGamerId,
+    limit: 12,
   });
 
   return (
-    <div className="space-y-3 pb-20">
-      <div className="flex items-center justify-between px-1">
-        <h1 className="text-lg font-bold text-white">Gaming feed</h1>
-        <Link href="/create" className="text-sm font-medium text-[#FF3038]">
-          Upload
-        </Link>
-      </div>
-      <VideoFeedClient
-        initialItems={feed.items}
-        initialCursor={feed.nextCursor}
-        signedIn={Boolean(session?.user)}
-      />
-      <Suspense fallback={null}>
-        <CommentsPanel signedIn={Boolean(session?.user)} />
+    <div className="-mx-3 -mt-5 mb-0 sm:-mx-4 lg:mx-0 lg:mt-0">
+      <Suspense fallback={<div className="min-h-[50vh] bg-black" />}>
+        <VideoFeedClient
+          initialItems={items}
+          initialCursor={nextCursor}
+          signedIn={Boolean(session?.user)}
+        />
       </Suspense>
     </div>
   );

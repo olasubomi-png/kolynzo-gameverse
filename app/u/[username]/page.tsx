@@ -218,7 +218,7 @@ export default async function PublicProfilePage({ params }: Props) {
         </div>
       </div>
 
-      <ProfileContentTabs restricted={view.restricted} />
+      <ProfileContentTabs restricted={view.restricted} isOwner={Boolean(isOwner)} username={profile.username} />
     </div>
   );
 }
