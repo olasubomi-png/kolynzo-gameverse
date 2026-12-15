@@ -1,7 +1,9 @@
 import { auth } from "@/lib/auth/server";
 
 /**
- * Next.js 16 proxy — protects account routes; homepage and auth pages stay public.
+ * Next.js 16 proxy — page protection only.
+ * API routes authenticate themselves; Blob client uploads must reach
+ * /api/videos/blob without middleware redirects (those surface as "Failed to fetch").
  */
 export default auth.middleware({
   loginUrl: "/auth/sign-in",
@@ -24,6 +26,10 @@ export default auth.middleware({
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|brand/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    /*
+     * Match pages only — skip static assets and all /api/* handlers.
+     * Video Blob token + publish routes perform their own session checks.
+     */
+    "/((?!_next/static|_next/image|favicon.ico|brand/|api/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|mp4|webm|mov)$).*)",
   ],
 };

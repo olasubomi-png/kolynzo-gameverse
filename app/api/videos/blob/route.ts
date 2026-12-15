@@ -11,20 +11,30 @@ const ALLOWED_TYPES = [
 ] as const;
 
 /**
- * Client token endpoint for direct browser → Vercel Blob uploads.
- * Video bytes never pass through this Next.js function body as file content.
+ * Issues client tokens for direct browser → Vercel Blob uploads.
+ * Does not receive video bytes in the request body.
  */
 export async function POST(request: Request): Promise<NextResponse> {
   try {
-    const { data: session } = await auth.getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Sign in required" }, { status: 401 });
-    }
-
     if (!process.env.BLOB_READ_WRITE_TOKEN) {
       return NextResponse.json(
-        { error: "BLOB_READ_WRITE_TOKEN is not configured." },
+        {
+          error:
+            "Token stage: BLOB_READ_WRITE_TOKEN is not configured on the server.",
+          stage: "token",
+        },
         { status: 503 }
+      );
+    }
+
+    const { data: session } = await auth.getSession();
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        {
+          error: "Token stage: sign in required before uploading.",
+          stage: "token",
+        },
+        { status: 401 }
       );
     }
 
@@ -34,57 +44,63 @@ export async function POST(request: Request): Promise<NextResponse> {
       name: session.user.name,
     });
     if (!me) {
-      return NextResponse.json({ error: "Profile unavailable" }, { status: 503 });
+      return NextResponse.json(
+        {
+          error: "Token stage: gamer profile unavailable.",
+          stage: "token",
+        },
+        { status: 503 }
+      );
     }
 
-    const body = (await request.json()) as HandleUploadBody;
+    let body: HandleUploadBody;
+    try {
+      body = (await request.json()) as HandleUploadBody;
+    } catch {
+      return NextResponse.json(
+        {
+          error: "Token stage: invalid upload authorization request body.",
+          stage: "token",
+        },
+        { status: 400 }
+      );
+    }
 
     const json = await handleUpload({
       body,
       request,
       token: process.env.BLOB_READ_WRITE_TOKEN,
-      onBeforeGenerateToken: async (pathname /*, clientPayload */) => {
-        // Path must stay under this creator's folder only
+      onBeforeGenerateToken: async (pathname) => {
         const prefix = `kolynzo/videos/${me.id}/`;
         if (!pathname.startsWith(prefix)) {
-          throw new Error("Invalid upload path for this account.");
+          throw new Error(
+            "Token stage: upload path must be under your creator folder."
+          );
         }
-        // Disallow path traversal
-        if (pathname.includes("..") || pathname.includes("//")) {
-          throw new Error("Invalid upload path.");
+        if (pathname.includes("..")) {
+          throw new Error("Token stage: invalid upload path.");
         }
 
         return {
           allowedContentTypes: [...ALLOWED_TYPES],
           maximumSizeInBytes: MAX_BYTES,
           addRandomSuffix: true,
+          // Avoid onUploadCompleted webhook dependency (often fails without a stable public callback URL).
           tokenPayload: JSON.stringify({
             creatorId: me.id,
             authUserId: session.user.id,
           }),
         };
       },
-      onUploadCompleted: async ({ blob, tokenPayload }) => {
-        // Publishing is explicit via /api/videos/publish after the client receives the URL.
-        // Callback is optional; log minimally for ops without exposing secrets.
-        if (process.env.NODE_ENV !== "production") {
-          console.info(
-            "[blob upload completed]",
-            blob.pathname,
-            tokenPayload ? "with payload" : "no payload"
-          );
-        }
-      },
     });
 
     return NextResponse.json(json);
   } catch (err) {
-    console.error("[videos/blob]", err instanceof Error ? err.message : err);
+    const message =
+      err instanceof Error ? err.message : "Token stage: authorization failed";
+    console.error("[videos/blob]", message);
     return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Could not authorize upload",
-      },
+      { error: message, stage: "token" },
       { status: 400 }
     );
   }

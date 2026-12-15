@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   try {
     const { data: session } = await auth.getSession();
     if (!session?.user?.id) {
-      return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+      return NextResponse.json({ error: "Publish: sign in required", stage: "publish" }, { status: 401 });
     }
 
     const me = await ensureGamerProfile({
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
       name: session.user.name,
     });
     if (!me) {
-      return NextResponse.json({ error: "Profile unavailable" }, { status: 503 });
+      return NextResponse.json({ error: "Publish: profile unavailable", stage: "publish" }, { status: 503 });
     }
 
     const body = await req.json().catch(() => ({}));
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
       typeof body.byteSize === "number" ? body.byteSize : null;
 
     if (!videoUrl.startsWith("https://")) {
-      return NextResponse.json({ error: "Invalid video URL" }, { status: 400 });
+      return NextResponse.json({ error: "Publish: invalid video URL", stage: "publish" }, { status: 400 });
     }
 
     // Ownership: blob path must include this creator's id folder
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       !videoUrl.includes(pathnameMarker)
     ) {
       return NextResponse.json(
-        { error: "You can only publish videos uploaded to your own storage folder." },
+        { error: "Publish: you can only publish videos from your own storage folder.", stage: "publish" },
         { status: 403 }
       );
     }
@@ -69,6 +69,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
     console.error("[videos/publish]", err instanceof Error ? err.message : err);
-    return NextResponse.json({ error: "Publish failed" }, { status: 500 });
+    return NextResponse.json({ error: "Publish: server error", stage: "publish" }, { status: 500 });
   }
 }

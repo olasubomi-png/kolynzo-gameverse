@@ -17,7 +17,27 @@ const GAMES = [
 ];
 
 const MAX_BYTES = 40 * 1024 * 1024;
-const ALLOWED = new Set(["video/mp4", "video/webm", "video/quicktime"]);
+
+function resolveContentType(file: File): string | null {
+  if (file.type && file.type.startsWith("video/")) return file.type;
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".mp4")) return "video/mp4";
+  if (name.endsWith(".webm")) return "video/webm";
+  if (name.endsWith(".mov") || name.endsWith(".qt")) return "video/quicktime";
+  return null;
+}
+
+function formatCaughtError(err: unknown, stage: string): string {
+  if (err instanceof TypeError && /fetch/i.test(err.message)) {
+    return `${stage}: network error (Failed to fetch). Check you are signed in, online, and that the app can reach /api/videos/blob. If this persists, the auth proxy may be blocking the request — try refresh and sign in again.`;
+  }
+  if (err instanceof Error && err.message) {
+    // Surface SDK messages; prefix if no stage already present
+    if (/stage:/i.test(err.message)) return err.message;
+    return `${stage}: ${err.message}`;
+  }
+  return `${stage}: unexpected error. Please retry.`;
+}
 
 type Props = {
   creatorId: string;
@@ -40,7 +60,9 @@ export function CreateVideoForm({ creatorId, creatorUsername }: Props) {
       setError("Choose a video file first.");
       return;
     }
-    if (!ALLOWED.has(file.type)) {
+
+    const contentType = resolveContentType(file);
+    if (!contentType) {
       setError("Only MP4, WebM, or MOV videos are allowed.");
       return;
     }
@@ -48,50 +70,98 @@ export function CreateVideoForm({ creatorId, creatorUsername }: Props) {
       setError("Video must be 40MB or smaller. Compress the clip and try again.");
       return;
     }
+    if (file.size < 1024) {
+      setError("File is too small to be a valid video.");
+      return;
+    }
 
     setBusy(true);
     setError(null);
     setPercent(0);
-    setProgress("Uploading directly to storage…");
+    setProgress("Requesting upload authorization…");
 
     try {
       const ext =
-        file.type === "video/webm"
+        contentType === "video/webm"
           ? "webm"
-          : file.type === "video/quicktime"
+          : contentType === "video/quicktime"
             ? "mov"
             : "mp4";
       const pathname = `kolynzo/videos/${creatorId}/${Date.now()}.${ext}`;
 
-      const blob = await upload(pathname, file, {
-        access: "public",
-        handleUploadUrl: "/api/videos/blob",
-        contentType: file.type,
-        multipart: file.size > 8 * 1024 * 1024,
-        onUploadProgress: ({ percentage }) => {
-          const p = Math.round(percentage);
-          setPercent(p);
-          setProgress(`Uploading… ${p}%`);
-        },
-      });
+      // Absolute URL is more reliable on mobile WebViews / production.
+      const handleUploadUrl =
+        typeof window !== "undefined"
+          ? `${window.location.origin}/api/videos/blob`
+          : "/api/videos/blob";
 
-      setProgress("Saving to your feed…");
+      let blob;
+      try {
+        blob = await upload(pathname, file, {
+          access: "public",
+          handleUploadUrl,
+          contentType,
+          // Multipart helps mid-size mobile uploads
+          multipart: file.size > 4 * 1024 * 1024,
+          onUploadProgress: ({ percentage }) => {
+            const p = Math.round(percentage);
+            setPercent(p);
+            setProgress(`Blob transfer… ${p}%`);
+          },
+        });
+      } catch (err) {
+        setError(formatCaughtError(err, "Blob transfer"));
+        setProgress(null);
+        setPercent(null);
+        return;
+      }
+
+      if (!blob?.url) {
+        setError("Blob transfer: upload finished without a URL.");
+        setProgress(null);
+        return;
+      }
+
+      setProgress("Publishing to feed…");
       setPercent(null);
 
-      const pub = await fetch("/api/videos/publish", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          videoUrl: blob.url,
-          caption,
-          gameTitle,
-          mimeType: file.type,
-          byteSize: file.size,
-        }),
-      });
-      const data = await pub.json();
+      let pub: Response;
+      try {
+        pub = await fetch("/api/videos/publish", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            videoUrl: blob.url,
+            caption,
+            gameTitle,
+            mimeType: contentType,
+            byteSize: file.size,
+          }),
+        });
+      } catch (err) {
+        setError(formatCaughtError(err, "Publish"));
+        setProgress(null);
+        return;
+      }
+
+      let data: { error?: string; id?: string } = {};
+      try {
+        data = await pub.json();
+      } catch {
+        setError(
+          `Publish: server returned ${pub.status} without JSON. You may need to sign in again.`
+        );
+        setProgress(null);
+        return;
+      }
+
       if (!pub.ok) {
-        setError(data.error || "Publish failed after upload.");
+        setError(
+          data.error
+            ? `Publish: ${data.error}`
+            : `Publish: failed (${pub.status}).`
+        );
         setProgress(null);
         return;
       }
@@ -100,9 +170,7 @@ export function CreateVideoForm({ creatorId, creatorUsername }: Props) {
       router.push("/feed");
       router.refresh();
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Upload failed. Please retry.";
-      setError(msg);
+      setError(formatCaughtError(err, "Upload"));
       setProgress(null);
       setPercent(null);
     } finally {
@@ -155,14 +223,15 @@ export function CreateVideoForm({ creatorId, creatorUsername }: Props) {
           <span className="mb-1 block font-medium text-[#c8c8c8]">Video file</span>
           <input
             type="file"
-            accept="video/mp4,video/webm,video/quicktime"
+            accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
             disabled={busy}
             onChange={(e) => setFile(e.target.files?.[0] || null)}
             className="block w-full text-sm text-[#8a8a8a]"
           />
           {file ? (
             <p className="mt-1 text-xs text-[#8a8a8a]">
-              {(file.size / (1024 * 1024)).toFixed(1)} MB · {file.type || "video"}
+              {(file.size / (1024 * 1024)).toFixed(1)} MB ·{" "}
+              {resolveContentType(file) || file.type || "video"}
             </p>
           ) : null}
         </label>
