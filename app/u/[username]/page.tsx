@@ -13,6 +13,10 @@ import {
   isFollowing,
   toPublicView,
 } from "@/lib/profiles";
+import {
+  getReceivedLikesCount,
+  listCreatorVideos,
+} from "@/lib/videos";
 
 type Props = { params: Promise<{ username: string }> };
 
@@ -60,8 +64,12 @@ export default async function PublicProfilePage({ params }: Props) {
   });
 
   const counts = await getFollowCounts(profile.id);
-  // Likes system not shipped — show real zero, never invent.
-  const likesCount = 0;
+
+  const likesCount = await getReceivedLikesCount(profile.id);
+  const creatorVideos =
+    view.restricted && !isOwner
+      ? []
+      : await listCreatorVideos(profile.id);
   const canSeeLists = isOwner || !profile.isPrivate || approvedFollower;
 
   let followState: "none" | "following" | "requested" = "none";
@@ -218,7 +226,12 @@ export default async function PublicProfilePage({ params }: Props) {
         </div>
       </div>
 
-      <ProfileContentTabs restricted={view.restricted} isOwner={Boolean(isOwner)} username={profile.username} />
+      <ProfileContentTabs
+        restricted={view.restricted}
+        isOwner={Boolean(isOwner)}
+        username={profile.username}
+        videos={creatorVideos}
+      />
     </div>
   );
 }

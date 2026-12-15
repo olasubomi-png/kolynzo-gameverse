@@ -14,7 +14,7 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]["id"];
 
-type LikedItem = {
+type VideoItem = {
   id: string;
   videoUrl: string;
   caption: string;
@@ -24,14 +24,20 @@ type LikedItem = {
 
 type Props = {
   restricted: boolean;
-  /** Only the profile owner may see Liked. */
   isOwner: boolean;
   username: string;
+  /** Published videos for this profile (from Neon). */
+  videos: VideoItem[];
 };
 
-export function ProfileContentTabs({ restricted, isOwner, username }: Props) {
+export function ProfileContentTabs({
+  restricted,
+  isOwner,
+  username,
+  videos,
+}: Props) {
   const [tab, setTab] = useState<TabId>("clips");
-  const [liked, setLiked] = useState<LikedItem[] | null>(null);
+  const [liked, setLiked] = useState<VideoItem[] | null>(null);
   const [likedError, setLikedError] = useState<string | null>(null);
   const [likedLoading, setLikedLoading] = useState(false);
 
@@ -65,7 +71,6 @@ export function ProfileContentTabs({ restricted, isOwner, username }: Props) {
     }
   }, [tab, isOwner, loadLiked]);
 
-  // Refresh likes when returning to this tab after feed interactions
   useEffect(() => {
     const onVis = () => {
       if (document.visibilityState === "visible" && tab === "liked" && isOwner) {
@@ -113,12 +118,13 @@ export function ProfileContentTabs({ restricted, isOwner, username }: Props) {
 
       <div className="pt-3">
         {tab === "clips" ? (
-          <EmptyState
-            title="No videos yet"
-            body={`When @${username} publishes clips, they will appear in a grid here.`}
+          <VideoGrid
+            items={videos}
+            emptyTitle="No videos yet"
+            emptyBody={`When @${username} publishes clips, they will appear here.`}
           />
         ) : tab === "liked" && isOwner ? (
-          <LikedGrid
+          <LikedSection
             items={liked}
             loading={likedLoading}
             error={likedError}
@@ -145,13 +151,50 @@ export function ProfileContentTabs({ restricted, isOwner, username }: Props) {
   );
 }
 
-function LikedGrid({
+function VideoGrid({
+  items,
+  emptyTitle,
+  emptyBody,
+}: {
+  items: VideoItem[];
+  emptyTitle: string;
+  emptyBody: string;
+}) {
+  if (items.length === 0) {
+    return <EmptyState title={emptyTitle} body={emptyBody} />;
+  }
+  return (
+    <div className="grid grid-cols-3 gap-0.5">
+      {items.map((v) => (
+        <Link
+          key={v.id}
+          href={`/feed#${v.id}`}
+          className="relative aspect-[9/16] overflow-hidden bg-[#151515]"
+        >
+          <video
+            src={v.videoUrl}
+            muted
+            playsInline
+            preload="metadata"
+            className="h-full w-full object-cover"
+          />
+          <span className="absolute bottom-1 left-1 flex items-center gap-0.5 rounded bg-black/55 px-1 text-[10px] text-white">
+            <Heart className="h-3 w-3 fill-white" />
+            {v.likeCount}
+          </span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+function LikedSection({
   items,
   loading,
   error,
   onRetry,
 }: {
-  items: LikedItem[] | null;
+  items: VideoItem[] | null;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -175,37 +218,12 @@ function LikedGrid({
       </div>
     );
   }
-  if (!items || items.length === 0) {
-    return (
-      <EmptyState
-        title="No liked videos yet"
-        body="Like clips in the feed and they will show up here. Only you can see this tab."
-      />
-    );
-  }
-
   return (
-    <div className="grid grid-cols-3 gap-0.5">
-      {items.map((v) => (
-        <Link
-          key={v.id}
-          href={`/feed#${v.id}`}
-          className="relative aspect-[9/16] overflow-hidden bg-[#151515]"
-        >
-          <video
-            src={v.videoUrl}
-            muted
-            playsInline
-            preload="metadata"
-            className="h-full w-full object-cover"
-          />
-          <span className="absolute bottom-1 left-1 flex items-center gap-0.5 rounded bg-black/55 px-1 text-[10px] text-white">
-            <Heart className="h-3 w-3 fill-white" />
-            {v.likeCount}
-          </span>
-        </Link>
-      ))}
-    </div>
+    <VideoGrid
+      items={items || []}
+      emptyTitle="No liked videos yet"
+      emptyBody="Like clips in the feed and they will show up here. Only you can see this tab."
+    />
   );
 }
 
