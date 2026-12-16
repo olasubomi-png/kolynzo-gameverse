@@ -3,22 +3,21 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Bell,
   Compass,
   Home,
+  MessageSquare,
   Plus,
   User,
 } from "lucide-react";
 
 type Props = {
   profileUsername?: string | null;
-  unreadNotifications?: number;
 };
 
-export function MobileNav({
-  profileUsername = null,
-  unreadNotifications = 0,
-}: Props) {
+/**
+ * Bottom nav keeps Messages/Inbox. Notifications live in TopBar + Sidebar.
+ */
+export function MobileNav({ profileUsername = null }: Props) {
   const pathname = usePathname();
 
   const profileHref = profileUsername
@@ -29,12 +28,7 @@ export function MobileNav({
     { href: "/", label: "Home", icon: Home },
     { href: "/discover", label: "Discover", icon: Compass },
     { href: "/create", label: "Create", icon: Plus, create: true as const },
-    {
-      href: profileUsername ? "/notifications" : "/auth/sign-in",
-      label: "Inbox",
-      icon: Bell,
-      inbox: true as const,
-    },
+    { href: "/messages", label: "Inbox", icon: MessageSquare, messages: true as const },
     { href: profileHref, label: "Profile", icon: User, profile: true as const },
   ];
 
@@ -45,7 +39,7 @@ export function MobileNav({
           const Icon = item.icon;
           const isCreate = "create" in item && item.create;
           const isProfile = "profile" in item && item.profile;
-          const isInbox = "inbox" in item && item.inbox;
+          const isMessages = "messages" in item && item.messages;
 
           let active = false;
           if (item.href === "/") {
@@ -53,8 +47,8 @@ export function MobileNav({
           } else if (isProfile) {
             active =
               pathname.startsWith("/u/") || pathname.startsWith("/account");
-          } else if (isInbox) {
-            active = pathname.startsWith("/notifications");
+          } else if (isMessages) {
+            active = pathname.startsWith("/messages");
           } else {
             active = pathname.startsWith(item.href);
           }
@@ -76,19 +70,10 @@ export function MobileNav({
                     <Icon className="h-5 w-5 text-white" aria-hidden />
                   </span>
                 ) : (
-                  <span className="relative">
-                    <Icon
-                      className={`h-5 w-5 ${active ? "text-[#FF3038]" : ""}`}
-                      aria-hidden
-                    />
-                    {isInbox && unreadNotifications > 0 ? (
-                      <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF3038] px-0.5 text-[9px] font-bold text-white">
-                        {unreadNotifications > 99
-                          ? "99+"
-                          : unreadNotifications}
-                      </span>
-                    ) : null}
-                  </span>
+                  <Icon
+                    className={`h-5 w-5 ${active ? "text-[#FF3038]" : ""}`}
+                    aria-hidden
+                  />
                 )}
                 {item.label}
               </Link>

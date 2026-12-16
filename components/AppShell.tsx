@@ -14,7 +14,6 @@ import { countUnreadNotifications } from "@/lib/notifications";
 export async function AppShell({ children }: { children: React.ReactNode }) {
   let profileUsername: string | null = null;
   let unreadNotifications = 0;
-  let profileId: string | null = null;
 
   try {
     const { data: session } = await auth.getSession();
@@ -26,9 +25,8 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
       });
       const profile = await getProfileByAuthUserId(session.user.id);
       profileUsername = profile?.username ?? null;
-      profileId = profile?.id ?? null;
-      if (profileId) {
-        unreadNotifications = await countUnreadNotifications(profileId);
+      if (profile?.id) {
+        unreadNotifications = await countUnreadNotifications(profile.id);
       }
     }
   } catch {
@@ -41,15 +39,15 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
       <Sidebar unreadNotifications={unreadNotifications} />
       <div className="flex min-w-0 flex-1 flex-col">
         <SampleBanner />
-        <TopBar authSlot={<AuthButtonsServer />} />
+        <TopBar
+          authSlot={<AuthButtonsServer />}
+          unreadNotifications={unreadNotifications}
+        />
         <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-5 sm:px-4">
           {children}
         </main>
         <Footer />
-        <MobileNav
-          profileUsername={profileUsername}
-          unreadNotifications={unreadNotifications}
-        />
+        <MobileNav profileUsername={profileUsername} />
       </div>
     </div>
   );

@@ -18,24 +18,44 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function markRead(id: string) {
+  async function markRead(id: string): Promise<boolean> {
+    const target = items.find((n) => n.id === id);
+    if (!target || target.read) return true;
+
     setItems((prev) =>
       prev.map((n) => (n.id === id ? { ...n, read: true } : n))
     );
-    setUnread((u) => Math.max(0, u - (items.find((n) => n.id === id && !n.read) ? 1 : 0)));
+    setUnread((u) => Math.max(0, u - 1));
+
     try {
-      await fetch("/api/notifications", {
+      const res = await fetch("/api/notifications", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({ action: "read", id }),
       });
+      if (!res.ok) {
+        setItems((prev) =>
+          prev.map((n) => (n.id === id ? { ...n, read: false } : n))
+        );
+        setUnread((u) => u + 1);
+        setError("Could not mark notification as read.");
+        return false;
+      }
+      return true;
     } catch {
-      /* ignore */
+      setItems((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read: false } : n))
+      );
+      setUnread((u) => u + 1);
+      setError("Network error while marking as read.");
+      return false;
     }
   }
 
   async function markAll() {
+    const snapshot = items;
+    const prevUnread = unread;
     setBusy(true);
     setError(null);
     setItems((prev) => prev.map((n) => ({ ...n, read: true })));
@@ -47,8 +67,14 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
         credentials: "same-origin",
         body: JSON.stringify({ action: "read_all" }),
       });
-      if (!res.ok) setError("Could not mark all as read.");
+      if (!res.ok) {
+        setItems(snapshot);
+        setUnread(prevUnread);
+        setError("Could not mark all as read.");
+      }
     } catch {
+      setItems(snapshot);
+      setUnread(prevUnread);
       setError("Network error.");
     } finally {
       setBusy(false);
@@ -56,16 +82,23 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
   }
 
   async function openItem(n: NotificationItem) {
-    if (!n.read) void markRead(n.id);
+    setError(null);
+    if (!n.read) {
+      await markRead(n.id);
+    }
+
     if (n.type === "follow") {
-      router.push(`/u/${n.actor.username}`);
+      router.push(`/u/${encodeURIComponent(n.actor.username)}`);
       return;
     }
+
     if (n.videoId) {
-      router.push(`/feed#${n.videoId}`);
+      // Video engagement → feed deep link for that clip
+      router.push(`/feed#${encodeURIComponent(n.videoId)}`);
       return;
     }
-    router.push(`/u/${n.actor.username}`);
+
+    router.push(`/u/${encodeURIComponent(n.actor.username)}`);
   }
 
   return (
@@ -158,6 +191,10 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
       )}
 
       <p className="text-center text-xs text-[#6a6a6a]">
+        <Link href="/messages" className="text-[#c8c8c8] hover:text-white">
+          Messages
+        </Link>
+        {" · "}
         <Link href="/feed" className="text-[#FF3038]">
           Open feed
         </Link>

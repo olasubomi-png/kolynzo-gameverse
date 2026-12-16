@@ -361,6 +361,16 @@ export async function followOrRequest(
   } catch {
     throw new ProfileError("Could not follow this gamer.");
   }
+  try {
+    const { createNotification } = await import("@/lib/notifications");
+    await createNotification({
+      recipientId: target.id,
+      actorId: me.id,
+      type: "follow",
+    });
+  } catch {
+    /* never break follow on notification failure */
+  }
   return "following";
 }
 
