@@ -431,6 +431,17 @@ export async function respondToFollowRequest(input: {
          ON CONFLICT DO NOTHING`,
         [requesterId, input.ownerProfileId]
       );
+      // New follower after private approve → notify profile owner
+      try {
+        const { createNotification } = await import("@/lib/notifications");
+        await createNotification({
+          recipientId: input.ownerProfileId,
+          actorId: requesterId,
+          type: "follow",
+        });
+      } catch {
+        /* ignore */
+      }
     } else {
       await client.query(
         `UPDATE gamer_follow_requests

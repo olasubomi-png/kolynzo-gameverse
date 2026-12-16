@@ -3,19 +3,22 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Bell,
   Compass,
   Home,
-  MessageSquare,
   Plus,
   User,
 } from "lucide-react";
 
 type Props = {
-  /** Signed-in gamer username for /u/[username]; null when signed out. */
   profileUsername?: string | null;
+  unreadNotifications?: number;
 };
 
-export function MobileNav({ profileUsername = null }: Props) {
+export function MobileNav({
+  profileUsername = null,
+  unreadNotifications = 0,
+}: Props) {
   const pathname = usePathname();
 
   const profileHref = profileUsername
@@ -23,10 +26,15 @@ export function MobileNav({ profileUsername = null }: Props) {
     : "/auth/sign-in";
 
   const items = [
-    { href: "/feed", label: "Home", icon: Home },
+    { href: "/", label: "Home", icon: Home },
     { href: "/discover", label: "Discover", icon: Compass },
     { href: "/create", label: "Create", icon: Plus, create: true as const },
-    { href: "/messages", label: "Inbox", icon: MessageSquare },
+    {
+      href: profileUsername ? "/notifications" : "/auth/sign-in",
+      label: "Inbox",
+      icon: Bell,
+      inbox: true as const,
+    },
     { href: profileHref, label: "Profile", icon: User, profile: true as const },
   ];
 
@@ -37,13 +45,16 @@ export function MobileNav({ profileUsername = null }: Props) {
           const Icon = item.icon;
           const isCreate = "create" in item && item.create;
           const isProfile = "profile" in item && item.profile;
+          const isInbox = "inbox" in item && item.inbox;
 
           let active = false;
-          if (item.href === "/feed") {
-            active = pathname === "/feed" || pathname === "/";
+          if (item.href === "/") {
+            active = pathname === "/";
           } else if (isProfile) {
             active =
               pathname.startsWith("/u/") || pathname.startsWith("/account");
+          } else if (isInbox) {
+            active = pathname.startsWith("/notifications");
           } else {
             active = pathname.startsWith(item.href);
           }
@@ -52,7 +63,7 @@ export function MobileNav({ profileUsername = null }: Props) {
             <li key={item.label}>
               <Link
                 href={item.href}
-                className={`flex flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-medium ${
+                className={`relative flex flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-medium ${
                   isCreate
                     ? "text-white"
                     : active
@@ -65,10 +76,19 @@ export function MobileNav({ profileUsername = null }: Props) {
                     <Icon className="h-5 w-5 text-white" aria-hidden />
                   </span>
                 ) : (
-                  <Icon
-                    className={`h-5 w-5 ${active ? "text-[#FF3038]" : ""}`}
-                    aria-hidden
-                  />
+                  <span className="relative">
+                    <Icon
+                      className={`h-5 w-5 ${active ? "text-[#FF3038]" : ""}`}
+                      aria-hidden
+                    />
+                    {isInbox && unreadNotifications > 0 ? (
+                      <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF3038] px-0.5 text-[9px] font-bold text-white">
+                        {unreadNotifications > 99
+                          ? "99+"
+                          : unreadNotifications}
+                      </span>
+                    ) : null}
+                  </span>
                 )}
                 {item.label}
               </Link>

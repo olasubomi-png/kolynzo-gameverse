@@ -138,12 +138,51 @@ export async function toggleLike(
       `DELETE FROM gaming_video_likes WHERE video_id = $1 AND gamer_id = $2`,
       [videoId, gamerId]
     );
+    try {
+      const owner = await query<{ creator_id: string }>(
+        `SELECT creator_id FROM gaming_videos WHERE id = $1`,
+        [videoId]
+      );
+      const creatorId = owner.rows[0]?.creator_id
+        ? String(owner.rows[0].creator_id)
+        : null;
+      if (creatorId) {
+        const { removeLikeNotification } = await import("@/lib/notifications");
+        await removeLikeNotification({
+          recipientId: creatorId,
+          actorId: gamerId,
+          videoId,
+        });
+      }
+    } catch {
+      /* ignore notification errors */
+    }
   } else {
     await query(
       `INSERT INTO gaming_video_likes (video_id, gamer_id) VALUES ($1, $2)
        ON CONFLICT DO NOTHING`,
       [videoId, gamerId]
     );
+    try {
+      const owner = await query<{ creator_id: string }>(
+        `SELECT creator_id FROM gaming_videos WHERE id = $1`,
+        [videoId]
+      );
+      const creatorId = owner.rows[0]?.creator_id
+        ? String(owner.rows[0].creator_id)
+        : null;
+      if (creatorId && creatorId !== gamerId) {
+        const { createNotification } = await import("@/lib/notifications");
+        await createNotification({
+          recipientId: creatorId,
+          actorId: gamerId,
+          type: "like",
+          videoId,
+        });
+      }
+    } catch {
+      /* ignore */
+    }
   }
   const count = await query<{ n: number }>(
     `SELECT COUNT(*)::int AS n FROM gaming_video_likes WHERE video_id = $1`,
@@ -201,7 +240,7 @@ export async function addComment(input: {
       [input.gamerId]
     );
     const a = author.rows[0];
-    return {
+    const comment: VideoComment = {
       id: String(row.id),
       body: String(row.body),
       createdAt: new Date(String(row.created_at)).toISOString(),
@@ -213,6 +252,13 @@ export async function addComment(input: {
         avatarUrl: a.avatar_url ? String(a.avatar_url) : null,
       },
     };
+    await notifyForComment({
+      videoId: input.videoId,
+      actorId: input.gamerId,
+      commentId: comment.id,
+      parentId: comment.parentId,
+    });
+    return comment;
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
     // Fallback if migration 005 not applied yet
@@ -228,7 +274,7 @@ export async function addComment(input: {
         [input.gamerId]
       );
       const a = author.rows[0];
-      return {
+      const comment: VideoComment = {
         id: String(row.id),
         body: String(row.body),
         createdAt: new Date(String(row.created_at)).toISOString(),
@@ -240,8 +286,63 @@ export async function addComment(input: {
           avatarUrl: a.avatar_url ? String(a.avatar_url) : null,
         },
       };
+      await notifyForComment({
+        videoId: input.videoId,
+        actorId: input.gamerId,
+        commentId: comment.id,
+        parentId: null,
+      });
+      return comment;
     }
     throw err;
+  }
+}
+
+async function notifyForComment(input: {
+  videoId: string;
+  actorId: string;
+  commentId: string;
+  parentId: string | null;
+}): Promise<void> {
+  try {
+    const { createNotification } = await import("@/lib/notifications");
+    if (input.parentId) {
+      const parent = await query<{ gamer_id: string }>(
+        `SELECT gamer_id FROM gaming_video_comments WHERE id = $1`,
+        [input.parentId]
+      );
+      const recipientId = parent.rows[0]?.gamer_id
+        ? String(parent.rows[0].gamer_id)
+        : null;
+      if (recipientId) {
+        await createNotification({
+          recipientId,
+          actorId: input.actorId,
+          type: "reply",
+          videoId: input.videoId,
+          commentId: input.commentId,
+        });
+      }
+      return;
+    }
+    const owner = await query<{ creator_id: string }>(
+      `SELECT creator_id FROM gaming_videos WHERE id = $1`,
+      [input.videoId]
+    );
+    const recipientId = owner.rows[0]?.creator_id
+      ? String(owner.rows[0].creator_id)
+      : null;
+    if (recipientId) {
+      await createNotification({
+        recipientId,
+        actorId: input.actorId,
+        type: "comment",
+        videoId: input.videoId,
+        commentId: input.commentId,
+      });
+    }
+  } catch {
+    /* never break comment post */
   }
 }
 

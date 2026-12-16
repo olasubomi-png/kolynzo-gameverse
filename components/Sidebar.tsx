@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Bell,
   Compass,
   Home,
   MessageSquare,
@@ -22,10 +23,25 @@ const ICONS = {
   message: MessageSquare,
   trophy: Trophy,
   store: Store,
+  bell: Bell,
 } as const;
 
-export function Sidebar() {
+export function Sidebar({
+  unreadNotifications = 0,
+}: {
+  unreadNotifications?: number;
+}) {
   const pathname = usePathname();
+
+  const items = [
+    ...NAV_ITEMS.slice(0, 4),
+    {
+      href: "/notifications",
+      label: "Notifications",
+      icon: "bell" as const,
+    },
+    ...NAV_ITEMS.slice(4),
+  ];
 
   return (
     <aside className="hidden h-dvh w-60 shrink-0 flex-col border-r border-[#2a2a2a] bg-[#090909] lg:flex">
@@ -33,12 +49,13 @@ export function Sidebar() {
         <BrandLogo size="md" showWordmark />
       </div>
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        {NAV_ITEMS.map((item) => {
-          const Icon = ICONS[item.icon];
+        {items.map((item) => {
+          const Icon = ICONS[item.icon as keyof typeof ICONS] || Home;
           const active =
             item.href === "/"
               ? pathname === "/"
               : pathname.startsWith(item.href);
+          const isNotif = item.href === "/notifications";
           return (
             <Link
               key={item.href}
@@ -49,10 +66,17 @@ export function Sidebar() {
                   : "text-[#c8c8c8] hover:bg-[#121212] hover:text-white"
               }`}
             >
-              <Icon
-                className={`h-4 w-4 ${active ? "text-[#FF3038]" : ""}`}
-                aria-hidden
-              />
+              <span className="relative">
+                <Icon
+                  className={`h-4 w-4 ${active ? "text-[#FF3038]" : ""}`}
+                  aria-hidden
+                />
+                {isNotif && unreadNotifications > 0 ? (
+                  <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF3038] px-0.5 text-[9px] font-bold text-white">
+                    {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                  </span>
+                ) : null}
+              </span>
               {item.label}
             </Link>
           );
