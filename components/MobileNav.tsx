@@ -12,23 +12,31 @@ import {
 
 type Props = {
   profileUsername?: string | null;
+  /** When true, Home points at /feed (primary signed-in experience). */
+  signedIn?: boolean;
 };
 
-/**
- * Bottom nav keeps Messages/Inbox. Notifications live in TopBar + Sidebar.
- */
-export function MobileNav({ profileUsername = null }: Props) {
+export function MobileNav({
+  profileUsername = null,
+  signedIn = false,
+}: Props) {
   const pathname = usePathname();
 
+  const homeHref = signedIn ? "/feed" : "/";
   const profileHref = profileUsername
     ? `/u/${profileUsername}`
     : "/auth/sign-in";
 
   const items = [
-    { href: "/", label: "Home", icon: Home },
+    { href: homeHref, label: "Home", icon: Home, home: true as const },
     { href: "/discover", label: "Discover", icon: Compass },
     { href: "/create", label: "Create", icon: Plus, create: true as const },
-    { href: "/messages", label: "Inbox", icon: MessageSquare, messages: true as const },
+    {
+      href: "/messages",
+      label: "Inbox",
+      icon: MessageSquare,
+      messages: true as const,
+    },
     { href: profileHref, label: "Profile", icon: User, profile: true as const },
   ];
 
@@ -40,10 +48,13 @@ export function MobileNav({ profileUsername = null }: Props) {
           const isCreate = "create" in item && item.create;
           const isProfile = "profile" in item && item.profile;
           const isMessages = "messages" in item && item.messages;
+          const isHome = "home" in item && item.home;
 
           let active = false;
-          if (item.href === "/") {
-            active = pathname === "/";
+          if (isHome) {
+            active =
+              pathname === "/" ||
+              pathname.startsWith("/feed");
           } else if (isProfile) {
             active =
               pathname.startsWith("/u/") || pathname.startsWith("/account");

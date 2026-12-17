@@ -13,11 +13,13 @@ import { countUnreadNotifications } from "@/lib/notifications";
 
 export async function AppShell({ children }: { children: React.ReactNode }) {
   let profileUsername: string | null = null;
+  let signedIn = false;
   let unreadNotifications = 0;
 
   try {
     const { data: session } = await auth.getSession();
     if (session?.user?.id) {
+      signedIn = true;
       await ensureGamerProfile({
         authUserId: session.user.id,
         email: session.user.email,
@@ -31,6 +33,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
     }
   } catch {
     profileUsername = null;
+    signedIn = false;
     unreadNotifications = 0;
   }
 
@@ -47,7 +50,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
         <Footer />
-        <MobileNav profileUsername={profileUsername} />
+        <MobileNav profileUsername={profileUsername} signedIn={signedIn} />
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   Gamepad2,
   Radio,
@@ -15,11 +16,21 @@ import {
   SAMPLE_FEED,
   SAMPLE_STREAMS,
 } from "@/lib/sample-data";
+import { auth } from "@/lib/auth/server";
 
-export default function HomePage() {
+/**
+ * Logged-out visitors see the promotional landing page.
+ * Authenticated users are sent straight to the gaming feed (server redirect — no flash).
+ */
+export default async function HomePage() {
+  const { data: session } = await auth.getSession();
+  if (session?.user) {
+    redirect("/feed");
+  }
+
   return (
     <div className="space-y-10 pb-4">
-      {/* Hero */}
+      {/* Hero — signed-out only */}
       <section className="relative overflow-hidden rounded-2xl border border-[#2a2a2a] bg-gradient-to-br from-[#1a1a1a] via-[#121212] to-[#090909] p-6 sm:p-10">
         <div
           className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[#FF3038]/15 blur-3xl"
@@ -42,6 +53,13 @@ export default function HomePage() {
           >
             <Zap className="h-4 w-4" aria-hidden />
             Join Now
+          </Link>
+          <Link
+            href="/communities"
+            className="inline-flex items-center gap-2 rounded-full border border-[#2a2a2a] bg-[#121212] px-5 py-2.5 text-sm font-semibold text-white hover:border-[#FF3038]/50"
+          >
+            <Users className="h-4 w-4" aria-hidden />
+            Communities
           </Link>
           <Link
             href="/discover"

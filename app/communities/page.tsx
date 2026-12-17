@@ -154,6 +154,26 @@ export default async function CommunitiesPage({ searchParams }: Props) {
           ))}
         </ul>
       )}
-    </div>
+    
+      {session?.user ? (
+        <div className="fixed inset-x-0 bottom-16 z-30 px-3 lg:hidden">
+          <Link
+            href="/communities/new"
+            className="flex w-full items-center justify-center rounded-full bg-[#FF3038] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-[#FF3038]/25"
+          >
+            Create community
+          </Link>
+        </div>
+      ) : (
+        <div className="fixed inset-x-0 bottom-16 z-30 px-3 lg:hidden">
+          <Link
+            href="/auth/sign-in"
+            className="flex w-full items-center justify-center rounded-full border border-[#2a2a2a] bg-[#121212]/95 px-4 py-3 text-sm font-semibold text-white backdrop-blur"
+          >
+            Sign in to create a community
+          </Link>
+        </div>
+      )}
+</div>
   );
 }
