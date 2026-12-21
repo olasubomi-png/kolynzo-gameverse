@@ -49,7 +49,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
         <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-5 sm:px-4">
           {children}
         </main>
-        <Footer />
+        <Footer signedIn={signedIn} profileUsername={profileUsername} />
         <MobileNav profileUsername={profileUsername} signedIn={signedIn} />
       </div>
     </div>
