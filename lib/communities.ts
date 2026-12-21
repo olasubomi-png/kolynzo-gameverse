@@ -113,6 +113,9 @@ export async function createCommunity(input: {
   const gameCategory = (input.gameCategory || "General").trim().slice(0, 48) || "General";
   const visibility = input.visibility === "private" ? "private" : "public";
   const logoUrl = input.logoUrl?.startsWith("https://") ? input.logoUrl : null;
+  if (!logoUrl) {
+    throw new CommunityError("A community logo is required. Upload an image before creating.");
+  }
   const bannerUrl = input.bannerUrl?.startsWith("https://") ? input.bannerUrl : null;
 
   try {

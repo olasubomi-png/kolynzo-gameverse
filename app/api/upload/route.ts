@@ -50,7 +50,12 @@ export async function POST(req: NextRequest) {
           : file.type === "image/gif"
             ? "gif"
             : "jpg";
-    const safeKind = kind === "cover" ? "cover" : "avatar";
+    const safeKind =
+      kind === "cover"
+        ? "cover"
+        : kind === "community-logo"
+          ? "community-logo"
+          : "avatar";
     const pathname = `kolynzo/${session.user.id}/${safeKind}-${Date.now()}.${ext}`;
 
     const blob = await put(pathname, file, {
