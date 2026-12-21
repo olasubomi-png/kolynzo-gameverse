@@ -179,6 +179,15 @@ export default async function CommunityPage({ params }: Props) {
         </div>
       </div>
 
+      {membership ? (
+        <Link
+          href={`/communities/${community.slug}/chat`}
+          className="flex w-full items-center justify-center rounded-full bg-[#FF3038] px-4 py-3 text-sm font-semibold text-white"
+        >
+          Open channels & chat
+        </Link>
+      ) : null}
+
       {(membership?.role === "owner" || membership?.role === "admin") &&
       requests.length > 0 ? (
         <CommunityJoinRequests
