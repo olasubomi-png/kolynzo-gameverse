@@ -112,6 +112,6 @@ export const NAV_ITEMS = [
   { href: "/live", label: "Live Streams", icon: "radio" },
   { href: "/communities", label: "Communities", icon: "users" },
   { href: "/messages", label: "Messages", icon: "message" },
-  { href: "/events", label: "Events", icon: "trophy" },
+  { href: "/tournaments", label: "Tournaments", icon: "trophy" },
   { href: "/marketplace", label: "Marketplace", icon: "store" },
 ] as const;

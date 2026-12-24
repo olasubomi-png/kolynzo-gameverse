@@ -6,7 +6,8 @@ export type NotificationType =
   | "reply"
   | "follow"
   | "message"
-  | "live";
+  | "live"
+  | "tournament";
 
 export type NotificationItem = {
   id: string;
@@ -24,6 +25,8 @@ export type NotificationItem = {
   conversationId: string | null;
   /** Live stream public id (for /live/<publicId> links), Phase 8. */
   streamPublicId: string | null;
+  /** Tournament id (for /tournaments/<id> links), Phase 9. */
+  tournamentId: string | null;
 };
 
 /**
@@ -80,14 +83,15 @@ export async function listNotifications(
   recipientId: string,
   limit = 50
 ): Promise<NotificationItem[]> {
-  // conversation_id arrives with migration 009 and stream_id with
-  // migration 010; keep existing notifications working before either
-  // (or both) are applied by trying progressively older schemas.
+  // conversation_id arrives with migration 009, stream_id with 010 and
+  // tournament_id with 011; keep existing notifications working before
+  // any of them are applied by trying progressively older schemas.
   const variants = [
-    `n.conversation_id, ls.public_id AS stream_public_id`,
-    `NULL AS conversation_id, ls.public_id AS stream_public_id`,
-    `n.conversation_id, NULL AS stream_public_id`,
-    `NULL AS conversation_id, NULL AS stream_public_id`,
+    `n.conversation_id, ls.public_id AS stream_public_id, n.tournament_id`,
+    `n.conversation_id, ls.public_id AS stream_public_id, NULL AS tournament_id`,
+    `NULL AS conversation_id, ls.public_id AS stream_public_id, NULL AS tournament_id`,
+    `n.conversation_id, NULL AS stream_public_id, NULL AS tournament_id`,
+    `NULL AS conversation_id, NULL AS stream_public_id, NULL AS tournament_id`,
   ];
   try {
     let res;
@@ -117,7 +121,8 @@ export async function listNotifications(
         if (
           !msg.includes("conversation_id") &&
           !msg.includes("stream_id") &&
-          !msg.includes("live_streams")
+          !msg.includes("live_streams") &&
+          !msg.includes("tournament_id")
         ) {
           throw err;
         }
@@ -139,6 +144,7 @@ export async function listNotifications(
       commentId: r.comment_id ? String(r.comment_id) : null,
       conversationId: r.conversation_id ? String(r.conversation_id) : null,
       streamPublicId: r.stream_public_id ? String(r.stream_public_id) : null,
+      tournamentId: r.tournament_id ? String(r.tournament_id) : null,
     }));
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";

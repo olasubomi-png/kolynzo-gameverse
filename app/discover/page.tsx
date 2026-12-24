@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { auth } from "@/lib/auth/server";
-import { Users, Film, Radio } from "lucide-react";
+import { Users, Film, Radio, Trophy } from "lucide-react";
 
 export const metadata = { title: "Discover" };
 
@@ -13,7 +13,7 @@ export default async function DiscoverPage() {
       <header>
         <h1 className="text-2xl font-bold tracking-tight text-white">Discover</h1>
         <p className="mt-1 text-sm text-[#8a8a8a]">
-          Find clips, creators, and gaming communities.
+          Find clips, creators, communities, and tournaments.
         </p>
       </header>
 
@@ -28,6 +28,22 @@ export default async function DiscoverPage() {
           <span className="block font-semibold text-white">Communities</span>
           <span className="text-xs text-[#8a8a8a]">
             Browse groups, join squads, or create your own
+          </span>
+        </span>
+        <span className="text-sm font-semibold text-[#FF3038]">Open</span>
+      </Link>
+
+      <Link
+        href="/tournaments"
+        className="flex items-center gap-4 rounded-2xl border border-[#FF3038]/35 bg-[#121212] p-4 transition hover:border-[#FF3038]/70"
+      >
+        <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#FF3038]/15 text-[#FF3038]">
+          <Trophy className="h-6 w-6" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold text-white">Tournaments</span>
+          <span className="text-xs text-[#8a8a8a]">
+            Free-entry events, brackets, and leaderboards
           </span>
         </span>
         <span className="text-sm font-semibold text-[#FF3038]">Open</span>

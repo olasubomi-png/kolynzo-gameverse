@@ -213,8 +213,8 @@ export default async function HomePage() {
       {/* Events */}
       <section>
         <SectionHeader
-          title="Upcoming Events"
-          href="/events"
+          title="Upcoming Tournaments"
+          href="/tournaments"
           subtitle="Sample tournament cards"
         />
         <div className="space-y-3">
