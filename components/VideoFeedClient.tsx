@@ -48,6 +48,7 @@ export function VideoFeedClient({
   const [activeIndex, setActiveIndex] = useState(0);
   const [pausedId, setPausedId] = useState<string | null>(null);
   const [readyIds, setReadyIds] = useState<Set<string>>(new Set());
+  const [unsupportedIds, setUnsupportedIds] = useState<Set<string>>(new Set());
   const [commentVideoId, setCommentVideoId] = useState<string | null>(null);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
   const router = useRouter();
@@ -119,6 +120,15 @@ export function VideoFeedClient({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [unlockSound]);
+
+  const markUnsupported = useCallback((id: string) => {
+    setUnsupportedIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
 
   const markReady = useCallback((id: string) => {
     setReadyIds((prev) => {
@@ -346,6 +356,19 @@ export function VideoFeedClient({
                 }
               }}
               onPlaying={() => markReady(item.id)}
+              onError={(e) => {
+                // MEDIA_ERR_SRC_NOT_SUPPORTED (4) / decode error (3):
+                // e.g. HEVC on Chrome — show a message, not black.
+                const code = e.currentTarget.error?.code;
+                if (code === 3 || code === 4) markUnsupported(item.id);
+              }}
+              onLoadedMetadata={(e) => {
+                // Metadata loaded but no video track dimensions means
+                // the browser cannot decode the video codec.
+                if (e.currentTarget.videoWidth === 0) {
+                  markUnsupported(item.id);
+                }
+              }}
               onClick={(e) => {
                 // The tap that first unlocked sound must not pause.
                 if (suppressNextClickRef.current) {
@@ -366,14 +389,26 @@ export function VideoFeedClient({
             />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30" />
 
-            {index === activeIndex && !readyIds.has(item.id) && pausedId !== item.id ? (
+            {unsupportedIds.has(item.id) ? (
+              <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 px-8 text-center">
+                <p className="text-base font-semibold text-white">
+                  This video&apos;s format isn&apos;t supported on this browser
+                </p>
+                <p className="max-w-xs text-sm text-white/70">
+                  The clip was uploaded in a codec this browser can&apos;t
+                  play. Swipe for the next clip, or try another browser.
+                </p>
+              </div>
+            ) : null}
+
+            {index === activeIndex && !readyIds.has(item.id) && pausedId !== item.id && !unsupportedIds.has(item.id) ? (
               <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3">
                 <Loader2 className="h-10 w-10 animate-spin text-[#FF3038]" aria-hidden />
                 <span className="text-xs font-medium text-white/70">Loading clip…</span>
               </div>
             ) : null}
 
-            {pausedId === item.id ? (
+            {pausedId === item.id && !unsupportedIds.has(item.id) ? (
               <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
                 <span className="rounded-full bg-black/45 p-5 backdrop-blur-sm">
                   <Play className="h-12 w-12 fill-white text-white" />

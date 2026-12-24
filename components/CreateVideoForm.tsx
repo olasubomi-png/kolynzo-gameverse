@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { upload } from "@vercel/blob/client";
+import { HEVC_UPLOAD_ERROR, probeVideoCodec } from "@/lib/video-codec";
 
 const GAMES = [
   "Free Fire",
@@ -53,6 +54,17 @@ export function CreateVideoForm({ creatorId, creatorUsername }: Props) {
   const [percent, setPercent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [codecBlocked, setCodecBlocked] = useState(false);
+
+  async function checkCodec(selected: File | null) {
+    setCodecBlocked(false);
+    if (!selected) return;
+    const probe = await probeVideoCodec(selected);
+    if (probe.kind === "hevc") {
+      setCodecBlocked(true);
+      setError(HEVC_UPLOAD_ERROR);
+    }
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -72,6 +84,15 @@ export function CreateVideoForm({ creatorId, creatorUsername }: Props) {
     }
     if (file.size < 1024) {
       setError("File is too small to be a valid video.");
+      return;
+    }
+
+    // Block HEVC/H.265: it renders black in Chrome/Android browsers.
+    // Unknown codecs are allowed through (never false-block).
+    const probe = await probeVideoCodec(file);
+    if (probe.kind === "hevc") {
+      setCodecBlocked(true);
+      setError(HEVC_UPLOAD_ERROR);
       return;
     }
 
@@ -225,7 +246,12 @@ export function CreateVideoForm({ creatorId, creatorUsername }: Props) {
             type="file"
             accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
             disabled={busy}
-            onChange={(e) => setFile(e.target.files?.[0] || null)}
+            onChange={(e) => {
+              const selected = e.target.files?.[0] || null;
+              setFile(selected);
+              setError(null);
+              void checkCodec(selected);
+            }}
             className="block w-full text-sm text-[#8a8a8a]"
           />
           {file ? (
@@ -266,7 +292,7 @@ export function CreateVideoForm({ creatorId, creatorUsername }: Props) {
 
         <button
           type="submit"
-          disabled={busy}
+          disabled={busy || codecBlocked}
           className="w-full rounded-full bg-[#FF3038] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
         >
           {busy ? "Working…" : "Upload & publish"}
