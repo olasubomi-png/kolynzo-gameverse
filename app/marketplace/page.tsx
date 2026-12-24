@@ -1,29 +1,40 @@
-import Link from "next/link";
+import { MarketplaceClient } from "@/components/MarketplaceClient";
+import { requireCurrentProfile } from "@/lib/direct-messages";
+import {
+  MarketplaceError,
+  defaultDb,
+  listListings,
+} from "@/lib/marketplace";
+import type { ListingSummary } from "@/lib/marketplace-types";
 
 export const metadata = { title: "Marketplace" };
+export const dynamic = "force-dynamic";
 
-export default function Page() {
+export default async function MarketplacePage() {
+  const me = await requireCurrentProfile().catch(() => null);
+  let listings: ListingSummary[] = [];
+  let hasMore = false;
+  let setupRequired = false;
+  try {
+    const result = await listListings(defaultDb, {
+      viewerId: me?.id ?? null,
+      limit: 24,
+    });
+    listings = result.listings;
+    hasMore = result.hasMore;
+  } catch (err) {
+    if (err instanceof MarketplaceError && err.code === "migration_required") {
+      setupRequired = true;
+    } else {
+      throw err;
+    }
+  }
   return (
-    <div className="space-y-4 pb-4">
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight text-white">Marketplace</h1>
-        <p className="mt-1 text-sm text-[#8a8a8a]">
-          Phase 1 placeholder route. Full features will connect to Neon Auth
-          and live data in a later phase.
-        </p>
-      </header>
-      <div className="rounded-xl border border-[#2a2a2a] bg-[#121212] p-6">
-        <p className="text-sm text-[#c8c8c8]">
-          This section is ready for real data. Sample content only — nothing here
-          is live activity.
-        </p>
-        <Link
-          href="/"
-          className="mt-4 inline-block text-sm font-medium text-[#FF3038] hover:text-white"
-        >
-          Back to Home
-        </Link>
-      </div>
-    </div>
+    <MarketplaceClient
+      initialListings={listings}
+      initialHasMore={hasMore}
+      signedIn={Boolean(me)}
+      setupRequired={setupRequired}
+    />
   );
 }

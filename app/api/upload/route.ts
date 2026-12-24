@@ -55,8 +55,15 @@ export async function POST(req: NextRequest) {
         ? "cover"
         : kind === "community-logo"
           ? "community-logo"
-          : "avatar";
-    const pathname = `kolynzo/${session.user.id}/${safeKind}-${Date.now()}.${ext}`;
+          : kind === "marketplace"
+            ? "marketplace"
+            : "avatar";
+    const pathname =
+      safeKind === "marketplace"
+        ? `kolynzo/marketplace/${session.user.id}/${Date.now()}-${Math.random()
+            .toString(36)
+            .slice(2, 8)}.${ext}`
+        : `kolynzo/${session.user.id}/${safeKind}-${Date.now()}.${ext}`;
 
     const blob = await put(pathname, file, {
       access: "public",

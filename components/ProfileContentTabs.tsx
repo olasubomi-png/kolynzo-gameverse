@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Film, Heart, Bookmark, Radio, Repeat2 } from "lucide-react";
+import { Film, Heart, Bookmark, Radio, Repeat2, Store } from "lucide-react";
+import { MarketplaceListingCard } from "@/components/MarketplaceListingCard";
+import type { ListingSummary } from "@/lib/marketplace-types";
 
 const TABS = [
   { id: "clips", label: "Videos", icon: Film },
@@ -10,6 +12,7 @@ const TABS = [
   { id: "live", label: "Live", icon: Radio },
   { id: "reposts", label: "Reposts", icon: Repeat2 },
   { id: "saved", label: "Saved", icon: Bookmark },
+  { id: "marketplace", label: "Marketplace", icon: Store },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -28,6 +31,8 @@ type Props = {
   username: string;
   /** Published videos for this profile (from Neon). */
   videos: VideoItem[];
+  /** Active (available) marketplace listing count for the tab label. */
+  marketplaceCount?: number;
 };
 
 export function ProfileContentTabs({
@@ -35,11 +40,43 @@ export function ProfileContentTabs({
   isOwner,
   username,
   videos,
+  marketplaceCount = 0,
 }: Props) {
   const [tab, setTab] = useState<TabId>("clips");
   const [liked, setLiked] = useState<VideoItem[] | null>(null);
   const [likedError, setLikedError] = useState<string | null>(null);
   const [likedLoading, setLikedLoading] = useState(false);
+  const [listings, setListings] = useState<ListingSummary[] | null>(null);
+  const [listingsError, setListingsError] = useState<string | null>(null);
+  const [listingsLoading, setListingsLoading] = useState(false);
+
+  const loadListings = useCallback(async () => {
+    setListingsLoading(true);
+    setListingsError(null);
+    try {
+      const res = await fetch(
+        `/api/marketplace?seller=${encodeURIComponent(username)}&includeSold=1&limit=48`,
+        { credentials: "same-origin", cache: "no-store" }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setListingsError(
+          data.code === "migration_required"
+            ? "Marketplace is not set up yet."
+            : data.error || "Could not load listings."
+        );
+        setListings([]);
+        return;
+      }
+      setListings(Array.isArray(data.listings) ? data.listings : []);
+    } catch {
+      setListingsError("Could not load listings.");
+      setListings([]);
+    } finally {
+      setListingsLoading(false);
+    }
+  }, [username]);
+
 
   const loadLiked = useCallback(async () => {
     if (!isOwner) return;
@@ -65,11 +102,6 @@ export function ProfileContentTabs({
     }
   }, [isOwner]);
 
-  useEffect(() => {
-    if (tab === "liked" && isOwner) {
-      void loadLiked();
-    }
-  }, [tab, isOwner, loadLiked]);
 
   useEffect(() => {
     const onVis = () => {
@@ -101,7 +133,15 @@ export function ProfileContentTabs({
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                setTab(t.id);
+                if (t.id === "marketplace" && listings === null) {
+                  void loadListings();
+                }
+                if (t.id === "liked" && isOwner) {
+                  void loadLiked();
+                }
+              }}
               className={`flex flex-1 flex-col items-center gap-1 py-3 text-[10px] font-medium sm:text-xs ${
                 active
                   ? "border-b-2 border-[#FF3038] text-white"
@@ -110,7 +150,12 @@ export function ProfileContentTabs({
               aria-selected={active}
             >
               <Icon className="h-4 w-4" aria-hidden />
-              <span>{t.label}</span>
+              <span>
+                {t.label}
+                {t.id === "marketplace" && marketplaceCount > 0
+                  ? ` (${marketplaceCount})`
+                  : ""}
+              </span>
             </button>
           );
         })}
@@ -129,6 +174,15 @@ export function ProfileContentTabs({
             loading={likedLoading}
             error={likedError}
             onRetry={() => void loadLiked()}
+          />
+        ) : tab === "marketplace" ? (
+          <MarketplaceSection
+            items={listings}
+            loading={listingsLoading}
+            error={listingsError}
+            username={username}
+            isOwner={isOwner}
+            onRetry={() => void loadListings()}
           />
         ) : tab === "live" ? (
           <EmptyState
@@ -234,6 +288,73 @@ function EmptyState({ title, body }: { title: string; body: string }) {
       <p className="mx-auto mt-2 max-w-sm text-xs leading-relaxed text-[#8a8a8a]">
         {body}
       </p>
+    </div>
+  );
+}
+
+function MarketplaceSection({
+  items,
+  loading,
+  error,
+  username,
+  isOwner,
+  onRetry,
+}: {
+  items: ListingSummary[] | null;
+  loading: boolean;
+  error: string | null;
+  username: string;
+  isOwner: boolean;
+  onRetry: () => void;
+}) {
+  if (loading && items === null) {
+    return (
+      <p className="py-10 text-center text-sm text-[#8a8a8a]">
+        Loading listings…
+      </p>
+    );
+  }
+  if (error) {
+    return (
+      <div className="py-8 text-center">
+        <p className="text-sm text-red-300">{error}</p>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-2 text-xs font-semibold text-[#FF3038]"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+  const listings = items || [];
+  const active = listings.filter((l) => l.status === "available").length;
+  if (listings.length === 0) {
+    return (
+      <EmptyState
+        title="No marketplace listings"
+        body={
+          isOwner
+            ? "Sell gaming gear from the Marketplace tab — tap Sell to create your first listing."
+            : `@${username} has no marketplace listings yet.`
+        }
+      />
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-[#8a8a8a]">
+        {active} active listing{active === 1 ? "" : "s"}
+        {listings.length > active
+          ? ` · ${listings.length - active} sold`
+          : ""}
+      </p>
+      <div className="grid grid-cols-2 gap-3">
+        {listings.map((listing) => (
+          <MarketplaceListingCard key={listing.id} listing={listing} />
+        ))}
+      </div>
     </div>
   );
 }

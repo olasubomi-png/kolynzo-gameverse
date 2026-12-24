@@ -7,7 +7,8 @@ export type NotificationType =
   | "follow"
   | "message"
   | "live"
-  | "tournament";
+  | "tournament"
+  | "marketplace";
 
 export type NotificationItem = {
   id: string;
@@ -29,6 +30,12 @@ export type NotificationItem = {
   tournamentId: string | null;
   /** Tournament title for display, when the tournaments table exists. */
   tournamentTitle: string | null;
+  /** Marketplace listing id (for /marketplace/<id> links), Phase 10. */
+  marketplaceListingId: string | null;
+  /** Listing title for display, when the marketplace table exists. */
+  marketplaceTitle: string | null;
+  /** contact | report | moderated, for marketplace notifications. */
+  marketplaceEvent: string | null;
   /** True when actor === recipient (e.g. own registration confirmation). */
   isSelf: boolean;
 };
@@ -87,16 +94,19 @@ export async function listNotifications(
   recipientId: string,
   limit = 50
 ): Promise<NotificationItem[]> {
-  // conversation_id arrives with migration 009, stream_id with 010 and
-  // tournament_id with 011; keep existing notifications working before
+  // conversation_id arrives with migration 009, stream_id with 010,
+  // tournament_id with 011 and marketplace_listing_id with 013; keep
+  // existing notifications working before
   // any of them are applied by trying progressively older schemas.
   const variants = [
-    `n.conversation_id, ls.public_id AS stream_public_id, n.tournament_id, tr.title AS tournament_title`,
-    `n.conversation_id, ls.public_id AS stream_public_id, n.tournament_id, NULL AS tournament_title`,
-    `n.conversation_id, ls.public_id AS stream_public_id, NULL AS tournament_id, NULL AS tournament_title`,
-    `NULL AS conversation_id, ls.public_id AS stream_public_id, NULL AS tournament_id, NULL AS tournament_title`,
-    `n.conversation_id, NULL AS stream_public_id, NULL AS tournament_id, NULL AS tournament_title`,
-    `NULL AS conversation_id, NULL AS stream_public_id, NULL AS tournament_id, NULL AS tournament_title`,
+    `n.conversation_id, ls.public_id AS stream_public_id, n.tournament_id, tr.title AS tournament_title, n.marketplace_listing_id, ml.title AS marketplace_title, n.marketplace_event`,
+    `n.conversation_id, ls.public_id AS stream_public_id, n.tournament_id, tr.title AS tournament_title, n.marketplace_listing_id, NULL AS marketplace_title, n.marketplace_event`,
+    `n.conversation_id, ls.public_id AS stream_public_id, n.tournament_id, tr.title AS tournament_title, NULL AS marketplace_listing_id, NULL AS marketplace_title, NULL AS marketplace_event`,
+    `n.conversation_id, ls.public_id AS stream_public_id, n.tournament_id, NULL AS tournament_title, NULL AS marketplace_listing_id, NULL AS marketplace_title, NULL AS marketplace_event`,
+    `n.conversation_id, ls.public_id AS stream_public_id, NULL AS tournament_id, NULL AS tournament_title, NULL AS marketplace_listing_id, NULL AS marketplace_title, NULL AS marketplace_event`,
+    `NULL AS conversation_id, ls.public_id AS stream_public_id, NULL AS tournament_id, NULL AS tournament_title, NULL AS marketplace_listing_id, NULL AS marketplace_title, NULL AS marketplace_event`,
+    `n.conversation_id, NULL AS stream_public_id, NULL AS tournament_id, NULL AS tournament_title, NULL AS marketplace_listing_id, NULL AS marketplace_title, NULL AS marketplace_event`,
+    `NULL AS conversation_id, NULL AS stream_public_id, NULL AS tournament_id, NULL AS tournament_title, NULL AS marketplace_listing_id, NULL AS marketplace_title, NULL AS marketplace_event`,
   ];
   try {
     let res;
@@ -108,6 +118,9 @@ export async function listNotifications(
           : "",
         cols.includes("tr.title")
           ? "LEFT JOIN tournaments tr ON tr.id = n.tournament_id"
+          : "",
+        cols.includes("ml.title")
+          ? "LEFT JOIN marketplace_listings ml ON ml.id = n.marketplace_listing_id"
           : "",
       ]
         .filter(Boolean)
@@ -136,7 +149,11 @@ export async function listNotifications(
           !msg.includes("live_streams") &&
           !msg.includes("tournament_id") &&
           !msg.includes("tournament_title") &&
-          !msg.includes("tournaments")
+          !msg.includes("tournaments") &&
+          !msg.includes("marketplace_listing_id") &&
+          !msg.includes("marketplace_title") &&
+          !msg.includes("marketplace_event") &&
+          !msg.includes("marketplace_listings")
         ) {
           throw err;
         }
@@ -160,6 +177,15 @@ export async function listNotifications(
       streamPublicId: r.stream_public_id ? String(r.stream_public_id) : null,
       tournamentId: r.tournament_id ? String(r.tournament_id) : null,
       tournamentTitle: r.tournament_title ? String(r.tournament_title) : null,
+      marketplaceListingId: r.marketplace_listing_id
+        ? String(r.marketplace_listing_id)
+        : null,
+      marketplaceTitle: r.marketplace_title
+        ? String(r.marketplace_title)
+        : null,
+      marketplaceEvent: r.marketplace_event
+        ? String(r.marketplace_event)
+        : null,
       isSelf: String(r.actor_id) === recipientId,
     }));
   } catch (err) {

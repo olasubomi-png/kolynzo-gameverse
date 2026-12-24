@@ -18,6 +18,7 @@ import {
   getReceivedLikesCount,
   listCreatorVideos,
 } from "@/lib/videos";
+import { defaultDb, sellerActiveListingCount } from "@/lib/marketplace";
 
 type Props = { params: Promise<{ username: string }> };
 
@@ -72,6 +73,10 @@ export default async function PublicProfilePage({ params }: Props) {
       ? []
       : await listCreatorVideos(profile.id);
   const canSeeLists = isOwner || !profile.isPrivate || approvedFollower;
+  const marketplaceCount = await sellerActiveListingCount(
+    defaultDb,
+    profile.id
+  ).catch(() => 0);
 
   let followState: "none" | "following" | "requested" = "none";
   if (approvedFollower) followState = "following";
@@ -235,6 +240,7 @@ export default async function PublicProfilePage({ params }: Props) {
         isOwner={Boolean(isOwner)}
         username={profile.username}
         videos={creatorVideos}
+        marketplaceCount={marketplaceCount}
       />
     </div>
   );

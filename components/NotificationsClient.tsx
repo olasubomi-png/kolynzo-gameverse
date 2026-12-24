@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Bell, Heart, MessageCircle, Radio, Trophy, UserPlus } from "lucide-react";
+import { Bell, Flag, Heart, MessageCircle, Radio, Store, Trophy, UserPlus } from "lucide-react";
 import type { NotificationItem } from "@/lib/notifications";
 
 type Props = {
@@ -87,6 +87,11 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
       await markRead(n.id);
     }
 
+    if (n.type === "marketplace" && n.marketplaceListingId) {
+      router.push(`/marketplace/${encodeURIComponent(n.marketplaceListingId)}`);
+      return;
+    }
+
     if (n.type === "tournament" && n.tournamentId) {
       router.push(`/tournaments/${encodeURIComponent(n.tournamentId)}`);
       return;
@@ -148,7 +153,7 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
           <Bell className="mx-auto h-8 w-8 text-[#FF3038]/70" />
           <p className="mt-3 text-sm font-semibold text-white">No notifications yet</p>
           <p className="mt-1 text-xs text-[#8a8a8a]">
-            Likes, comments, replies, new followers, direct messages, live streams, and tournaments will show up here.
+            Likes, comments, replies, new followers, direct messages, live streams, tournaments, and marketplace updates will show up here.
           </p>
         </div>
       ) : (
@@ -178,6 +183,13 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
                   <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#090909] text-[#FF3038]">
                     {n.type === "like" ? (
                       <Heart className="h-3 w-3 fill-[#FF3038]" />
+                    ) : n.type === "marketplace" ? (
+                      n.marketplaceEvent === "report" ||
+                      n.marketplaceEvent === "moderated" ? (
+                        <Flag className="h-3 w-3" />
+                      ) : (
+                        <Store className="h-3 w-3" />
+                      )
                     ) : n.type === "tournament" ? (
                       <Trophy className="h-3 w-3" />
                     ) : n.type === "live" ? (
@@ -191,7 +203,36 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="text-sm text-[#e8e8e8]">
-                    {n.type === "tournament" ? (
+                    {n.type === "marketplace" ? (
+                      n.marketplaceEvent === "report" ? (
+                        <>
+                          Your listing{" "}
+                          <span className="font-semibold text-white">
+                            {n.marketplaceTitle ?? "on the marketplace"}
+                          </span>{" "}
+                          was reported and is being reviewed. Tap to view.
+                        </>
+                      ) : n.marketplaceEvent === "moderated" ? (
+                        <>
+                          A moderation update on your listing{" "}
+                          <span className="font-semibold text-white">
+                            {n.marketplaceTitle ?? "on the marketplace"}
+                          </span>
+                          . Tap to view.
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-semibold text-white">
+                            @{n.actor.username}
+                          </span>{" "}
+                          is interested in your listing{" "}
+                          <span className="font-semibold text-white">
+                            {n.marketplaceTitle ?? ""}
+                          </span>
+                          . Tap to view.
+                        </>
+                      )
+                    ) : n.type === "tournament" ? (
                       n.isSelf ? (
                         <>
                           You&apos;re registered for{" "}
@@ -260,6 +301,8 @@ function labelFor(type: NotificationItem["type"]): string {
       return "is live now";
     case "tournament":
       return "sent you a tournament update";
+    case "marketplace":
+      return "is interested in your listing";
     default:
       return "interacted with you";
   }
