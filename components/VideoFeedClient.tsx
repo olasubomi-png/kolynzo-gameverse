@@ -9,8 +9,6 @@ import {
   MessageCircle,
   Play,
   Share2,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
 import type { FeedVideo } from "@/lib/video-types";
 import { CommentsPanel } from "@/components/CommentsPanel";
@@ -32,8 +30,12 @@ type Props = {
  * width capped at a 9/16 phone-like aspect, still object-cover.
  *
  * Vertical snap scrolling, one video per screen; only the active
- * video plays; tap toggles pause/play; mute persists across videos;
- * more clips auto-load near the end.
+ * video plays; tap toggles pause/play; more clips auto-load near
+ * the end. There is NO mute control: videos play with sound,
+ * TikTok-style. Browsers block unmuted autoplay before the user
+ * has interacted, so until the first tap/scroll/keypress the feed
+ * may start muted as a fallback; that first interaction turns
+ * sound on for the active video and every video after it.
  */
 export function VideoFeedClient({
   initialItems,
@@ -43,7 +45,6 @@ export function VideoFeedClient({
   const [items, setItems] = useState(initialItems);
   const [cursor, setCursor] = useState(initialCursor);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [muted, setMuted] = useState(true);
   const [activeIndex, setActiveIndex] = useState(0);
   const [pausedId, setPausedId] = useState<string | null>(null);
   const [readyIds, setReadyIds] = useState<Set<string>>(new Set());
@@ -53,23 +54,71 @@ export function VideoFeedClient({
   const containerRef = useRef<HTMLDivElement>(null);
   const pausedIdRef = useRef<string | null>(null);
   const loadingRef = useRef(false);
-  const mutedRef = useRef(true);
   const activeIndexRef = useRef(0);
+  // Sound is always on — there is no mute control. Browsers only
+  // allow unmuted playback after a user interaction (or with a high
+  // media-engagement score), so before the first interaction we may
+  // have to fall back to muted autoplay to keep the feed moving.
+  const soundUnlockedRef = useRef(false);
+  // When the first interaction is a tap on the playing video, that
+  // tap's click must unmute only — not also pause. The pointerdown
+  // handler arms this flag; the click handler consumes it.
+  const suppressNextClickRef = useRef(false);
 
-  // Robust autoplay: React's `muted` prop does not reliably set the
-  // DOM property before play(), and browsers reject unmuted autoplay.
-  // Set the property directly, and on rejection force muted + retry.
+  // Always attempt playback WITH sound. If the browser rejects
+  // unmuted autoplay (no interaction yet), fall back to muted
+  // autoplay; the first interaction unmutes (see unlockSound).
   const tryPlay = useCallback((v: HTMLVideoElement) => {
-    v.muted = mutedRef.current;
+    v.muted = false;
+    v.volume = 1;
     void v.play().catch(() => {
-      if (!v.muted) {
-        mutedRef.current = true;
-        setMuted(true);
-        v.muted = true;
-        void v.play().catch(() => {});
-      }
+      // Unmuted playback still blocked (e.g. a wheel scroll does not
+      // count as activation in every browser): keep the feed moving
+      // muted and let the next tap/keypress unlock sound for real.
+      soundUnlockedRef.current = false;
+      v.muted = true;
+      void v.play().catch(() => {});
     });
   }, []);
+
+  // First user interaction anywhere (tap, scroll gesture, wheel,
+  // keypress) unlocks sound: unmute every video so the active one
+  // and all subsequent ones play with sound. No mute UI ever shows.
+  const unlockSound = useCallback(() => {
+    if (soundUnlockedRef.current) return;
+    soundUnlockedRef.current = true;
+    const root = containerRef.current;
+    root
+      ?.querySelectorAll<HTMLVideoElement>("video[data-vid]")
+      .forEach((v) => {
+        v.muted = false;
+        v.volume = 1;
+      });
+    const active = root?.querySelector<HTMLVideoElement>(
+      `video[data-index="${activeIndexRef.current}"]`
+    );
+    if (active && active.paused && active.dataset.vid !== pausedIdRef.current) {
+      tryPlay(active);
+    }
+    // Some browsers pause a playing element when it is unmuted
+    // without activation; recover (muted fallback inside tryPlay).
+    window.setTimeout(() => {
+      if (
+        active &&
+        active.paused &&
+        active.dataset.vid !== pausedIdRef.current &&
+        Number(active.dataset.index ?? -1) === activeIndexRef.current
+      ) {
+        tryPlay(active);
+      }
+    }, 300);
+  }, [tryPlay]);
+
+  useEffect(() => {
+    const onKey = () => unlockSound();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [unlockSound]);
 
   const markReady = useCallback((id: string) => {
     setReadyIds((prev) => {
@@ -151,16 +200,6 @@ export function VideoFeedClient({
     document.addEventListener("visibilitychange", kick);
     return () => document.removeEventListener("visibilitychange", kick);
   }, [items, tryPlay]);
-
-  // Keep every element's muted property in sync with state.
-  useEffect(() => {
-    mutedRef.current = muted;
-    containerRef.current
-      ?.querySelectorAll<HTMLVideoElement>("video[data-vid]")
-      .forEach((v) => {
-        v.muted = muted;
-      });
-  }, [muted, items]);
 
   async function onLike(videoId: string) {
     if (!signedIn) {
@@ -257,6 +296,22 @@ export function VideoFeedClient({
     <>
       <div
         ref={containerRef}
+        onPointerDownCapture={(e) => {
+          if (!soundUnlockedRef.current) {
+            const target = e.target as HTMLElement;
+            const video =
+              target instanceof HTMLVideoElement ? target : null;
+            // First tap on the playing video: unmute only, don't pause.
+            if (video && !video.paused) {
+              suppressNextClickRef.current = true;
+              window.setTimeout(() => {
+                suppressNextClickRef.current = false;
+              }, 700);
+            }
+            unlockSound();
+          }
+        }}
+        onWheelCapture={() => unlockSound()}
         className="no-scrollbar relative mx-auto h-dvh w-full snap-y snap-mandatory overflow-y-scroll overscroll-contain bg-black lg:w-[min(100%,calc(100dvh*9/16))]"
       >
         {items.map((item, index) => (
@@ -270,12 +325,14 @@ export function VideoFeedClient({
               data-index={index}
               src={item.videoUrl}
               ref={(v) => {
-                if (v) v.muted = mutedRef.current;
+                if (v) {
+                  v.muted = false;
+                  v.volume = 1;
+                }
               }}
               className="absolute inset-0 h-full w-full object-cover object-center"
               loop
               playsInline
-              muted={muted}
               autoPlay={index === 0}
               preload={index <= activeIndex + 1 ? "auto" : "metadata"}
               onCanPlay={(e) => {
@@ -290,6 +347,11 @@ export function VideoFeedClient({
               }}
               onPlaying={() => markReady(item.id)}
               onClick={(e) => {
+                // The tap that first unlocked sound must not pause.
+                if (suppressNextClickRef.current) {
+                  suppressNextClickRef.current = false;
+                  return;
+                }
                 const v = e.currentTarget;
                 if (v.paused) {
                   pausedIdRef.current = null;
@@ -363,23 +425,6 @@ export function VideoFeedClient({
                 <span className="mt-0.5 text-[10px] font-medium drop-shadow">
                   {shareMsg === item.id ? "Copied" : "Share"}
                 </span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setMuted((m) => {
-                    mutedRef.current = !m;
-                    return !m;
-                  })
-                }
-                className="rounded-full bg-black/35 p-2.5 text-white backdrop-blur-sm"
-                aria-label={muted ? "Unmute" : "Mute"}
-              >
-                {muted ? (
-                  <VolumeX className="h-5 w-5 drop-shadow" />
-                ) : (
-                  <Volume2 className="h-5 w-5 drop-shadow" />
-                )}
               </button>
             </div>
 
