@@ -327,16 +327,37 @@ async function notify(
     tournamentId: string;
     matchId?: string | null;
     dedupeKey: string;
+    /** Registration confirmations must reach the registrant even when
+     *  they are also the organizer (actor === recipient). Other
+     *  self-notifications stay suppressed to avoid spam. */
+    allowSelf?: boolean;
   }
 ): Promise<void> {
-  if (input.recipientId === input.actorId) return;
-  await db.query(
-    `INSERT INTO gamer_notifications
-       (recipient_id, actor_id, type, tournament_id, tournament_match_id, dedupe_key)
-     VALUES ($1, $2, 'tournament', $3, $4, $5)
-     ON CONFLICT DO NOTHING`,
-    [input.recipientId, input.actorId, input.tournamentId, input.matchId ?? null, input.dedupeKey]
-  );
+  if (input.recipientId === input.actorId && !input.allowSelf) return;
+  const insert = () =>
+    db.query(
+      `INSERT INTO gamer_notifications
+         (recipient_id, actor_id, type, tournament_id, tournament_match_id, dedupe_key)
+       VALUES ($1, $2, 'tournament', $3, $4, $5)
+       ON CONFLICT DO NOTHING`,
+      [input.recipientId, input.actorId, input.tournamentId, input.matchId ?? null, input.dedupeKey]
+    );
+  if (input.recipientId === input.actorId) {
+    // Self-notification needs migration 012 (relaxes the no-self
+    // check for tournament notifications). Savepoint so registration
+    // still succeeds before 012 is applied.
+    await db.query("SAVEPOINT tournament_self_notify");
+    try {
+      await insert();
+      await db.query("RELEASE SAVEPOINT tournament_self_notify");
+    } catch (err) {
+      await db.query("ROLLBACK TO SAVEPOINT tournament_self_notify");
+      const msg = err instanceof Error ? err.message : "";
+      if (!msg.includes("gamer_notifications_no_self")) throw err;
+    }
+    return;
+  }
+  await insert();
 }
 
 /* ---------- creation & discovery ---------- */
@@ -815,6 +836,7 @@ export async function registerEntry(
         actorId: summary.organizer.id,
         tournamentId,
         dedupeKey: `tournament:${tournamentId}:registered:${entryId}`,
+        allowSelf: true,
       });
       if (status === "pending") {
         await notify(tx, {
@@ -1510,19 +1532,48 @@ export async function myTournamentHistory(
   limit = 20
 ): Promise<TournamentHistoryRow[]> {
   return guard(async () => {
+    // One row per tournament even when the gamer is both organizer
+    // and participant, or withdrew and re-registered (multiple entry
+    // rows): DISTINCT ON picks the best entry (approved > pending >
+    // withdrawn/rejected, newest first), then FULL OUTER JOIN with
+    // organized tournaments and label the roles.
     const res = await db.query(
-      `SELECT t.id, t.title, t.game_category, t.status, t.starts_at,
-         e.status AS entry_status,
-         COALESCE(e.team_name, p.display_name) AS display_name,
-         CASE WHEN t.champion_entry_id = e.id THEN 'champion'
-              WHEN t.runner_up_entry_id = e.id THEN 'runner_up'
-              ELSE NULL END AS placement
-       FROM tournament_entry_members m
-       JOIN tournament_entries e ON e.id = m.entry_id
-       JOIN tournaments t ON t.id = e.tournament_id
-       JOIN gamer_profiles p ON p.id = e.captain_id
-       WHERE m.profile_id = $1
-       ORDER BY t.starts_at DESC
+      `WITH participant AS (
+         SELECT DISTINCT ON (t.id)
+           t.id, t.title, t.game_category, t.status, t.starts_at,
+           e.status AS entry_status,
+           COALESCE(e.team_name, p.display_name) AS display_name,
+           CASE WHEN t.champion_entry_id = e.id THEN 'champion'
+                WHEN t.runner_up_entry_id = e.id THEN 'runner_up'
+                ELSE NULL END AS placement
+         FROM tournament_entry_members m
+         JOIN tournament_entries e ON e.id = m.entry_id
+         JOIN tournaments t ON t.id = e.tournament_id
+         JOIN gamer_profiles p ON p.id = e.captain_id
+         WHERE m.profile_id = $1
+         ORDER BY t.id,
+           CASE e.status WHEN 'approved' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END,
+           e.created_at DESC
+       ),
+       organized AS (
+         SELECT t.id, t.title, t.game_category, t.status, t.starts_at
+         FROM tournaments t
+         WHERE t.organizer_id = $1
+       )
+       SELECT
+         COALESCE(p.id, o.id) AS id,
+         COALESCE(p.title, o.title) AS title,
+         COALESCE(p.game_category, o.game_category) AS game_category,
+         COALESCE(p.status, o.status) AS status,
+         COALESCE(p.starts_at, o.starts_at) AS starts_at,
+         p.entry_status,
+         p.display_name,
+         p.placement,
+         (o.id IS NOT NULL) AS is_organizer,
+         (p.id IS NOT NULL) AS is_participant
+       FROM participant p
+       FULL OUTER JOIN organized o ON o.id = p.id
+       ORDER BY COALESCE(p.starts_at, o.starts_at) DESC
        LIMIT $2`,
       [profileId, Math.min(Math.max(limit, 1), 50)]
     );
@@ -1532,9 +1583,11 @@ export async function myTournamentHistory(
       gameCategory: String(r.game_category),
       status: String(r.status) as TournamentStatus,
       startsAt: new Date(String(r.starts_at)).toISOString(),
-      entryStatus: String(r.entry_status) as EntryStatus,
-      displayName: String(r.display_name),
+      entryStatus: r.entry_status ? (String(r.entry_status) as EntryStatus) : null,
+      displayName: r.display_name ? String(r.display_name) : "",
       placement: r.placement ? (String(r.placement) as "champion" | "runner_up") : null,
+      isOrganizer: Boolean(r.is_organizer),
+      isParticipant: Boolean(r.is_participant),
     }));
   });
 }

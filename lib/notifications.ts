@@ -27,6 +27,8 @@ export type NotificationItem = {
   streamPublicId: string | null;
   /** Tournament id (for /tournaments/<id> links), Phase 9. */
   tournamentId: string | null;
+  /** True when actor === recipient (e.g. own registration confirmation). */
+  isSelf: boolean;
 };
 
 /**
@@ -145,6 +147,7 @@ export async function listNotifications(
       conversationId: r.conversation_id ? String(r.conversation_id) : null,
       streamPublicId: r.stream_public_id ? String(r.stream_public_id) : null,
       tournamentId: r.tournament_id ? String(r.tournament_id) : null,
+      isSelf: String(r.actor_id) === recipientId,
     }));
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";

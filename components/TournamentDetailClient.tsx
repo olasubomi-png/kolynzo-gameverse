@@ -75,7 +75,13 @@ export function TournamentDetailClient({
               </span>
             ) : null}
             <span className="rounded-full bg-[#1a1a1a] px-2.5 py-1 text-[#FF3038]">
-              {t.status === "upcoming" ? "Upcoming" : t.status === "ongoing" ? "● Ongoing" : t.status}
+              {t.status === "upcoming"
+                ? "Upcoming"
+                : t.status === "ongoing"
+                  ? "● Ongoing"
+                  : t.status === "cancelled"
+                    ? "Cancelled"
+                    : "Completed"}
             </span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white">{t.title}</h1>
@@ -101,7 +107,13 @@ export function TournamentDetailClient({
               </Link>
             </p>
           </div>
-          <p className="text-sm font-semibold text-[#FF3038]">{registrationLabel(t)}</p>
+          {t.status === "upcoming" || t.status === "ongoing" ? (
+            <p className="text-sm font-semibold text-[#FF3038]">{registrationLabel(t)}</p>
+          ) : t.status === "cancelled" ? (
+            <p className="text-sm font-semibold text-[#8a8a8a]">
+              This tournament was cancelled by the organizer.
+            </p>
+          ) : null}
           {t.championName ? (
             <p className="flex items-center gap-2 rounded-xl border border-[#FF3038]/40 bg-[#FF3038]/10 px-3 py-2.5 text-sm font-bold text-white">
               <Crown className="h-5 w-5 text-[#FF3038]" aria-hidden />
@@ -141,7 +153,10 @@ export function TournamentDetailClient({
                 </span>
                 {myEntry.captainId === viewerId ? (
                   <button type="button" disabled={busy !== null} className={ghostBtn}
-                    onClick={() => void act("withdraw", `/api/tournaments/${t.id}/register`, { action: "withdraw" })}>
+                    onClick={() => {
+                      if (window.confirm("Withdraw from this tournament? Your spot will be freed for another gamer."))
+                        void act("withdraw", `/api/tournaments/${t.id}/register`, { action: "withdraw" });
+                    }}>
                     Withdraw
                   </button>
                 ) : null}
@@ -154,12 +169,28 @@ export function TournamentDetailClient({
                   {busy === "start" ? "Generating bracket…" : `Generate bracket & start (${approved.length} approved)`}
                 </button>
                 <button type="button" disabled={busy !== null} className={ghostBtn}
-                  onClick={() => void act("cancel", `/api/tournaments/${t.id}/cancel`, {})}>
+                  onClick={() => {
+                    if (window.confirm("Cancel this tournament? Registered gamers will be notified and this cannot be undone."))
+                      void act("cancel", `/api/tournaments/${t.id}/cancel`, {});
+                  }}>
                   Cancel tournament
                 </button>
               </>
             ) : null}
           </div>
+
+          {t.isOrganizer && t.status === "upcoming" && approved.length < 2 ? (
+            <p className="text-xs text-[#8a8a8a]">
+              The bracket needs at least 2 approved participants before you can
+              start — currently {approved.length} approved
+              {pending.length > 0 ? ` and ${pending.length} pending approval` : ""}.
+              {t.registrationState === "open"
+                ? " Registration is still open; share the tournament to get more gamers in."
+                : t.registrationState === "not_open"
+                  ? " Registration has not opened yet."
+                  : " Registration is closed."}
+            </p>
+          ) : null}
 
           {signedIn && !myEntry && t.registrationState === "open" && t.competitionType === "team" ? (
             <form
@@ -237,7 +268,19 @@ export function TournamentDetailClient({
       </section>
 
       {/* Bracket */}
-      {detail.matches.length > 0 ? (
+      {detail.matches.length === 0 ? (
+        <section className="rounded-2xl border border-dashed border-[#2a2a2a] bg-[#121212] p-4 text-center">
+          <Trophy className="mx-auto h-7 w-7 text-[#FF3038]/70" aria-hidden />
+          <h2 className="mt-2 text-sm font-bold uppercase tracking-wide text-white">Bracket</h2>
+          <p className="mt-1 text-sm text-[#8a8a8a]">
+            {t.status === "cancelled"
+              ? "This tournament was cancelled before the bracket was generated."
+              : t.status === "completed"
+                ? "No bracket was generated for this tournament."
+                : `The bracket will appear here once the organizer starts the tournament (needs at least 2 approved participants — currently ${approved.length}).`}
+          </p>
+        </section>
+      ) : (
         <section className="space-y-4">
           <h2 className="flex items-center gap-2 text-lg font-bold text-white">
             <Trophy className="h-5 w-5 text-[#FF3038]" aria-hidden /> Bracket
@@ -265,7 +308,7 @@ export function TournamentDetailClient({
             </div>
           ))}
         </section>
-      ) : null}
+      )}
 
       {/* Leaderboard */}
       {detail.leaderboard.length > 0 ? (

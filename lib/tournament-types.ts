@@ -138,7 +138,9 @@ export type TournamentHistoryRow = {
   gameCategory: string;
   status: TournamentStatus;
   startsAt: string;
-  entryStatus: EntryStatus;
+  entryStatus: EntryStatus | null;
   displayName: string;
   placement: "champion" | "runner_up" | null;
+  isOrganizer: boolean;
+  isParticipant: boolean;
 };

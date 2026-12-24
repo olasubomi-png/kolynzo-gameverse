@@ -29,6 +29,7 @@ export function formatDateTime(iso: string): string {
 }
 
 export function registrationLabel(t: TournamentSummary): string {
+  if (t.status === "cancelled") return "Cancelled";
   switch (t.registrationState) {
     case "open":
       return t.requiresApproval ? "Registration open · approval required" : "Registration open";
@@ -221,13 +222,28 @@ export function TournamentsClient({
             <div className="rounded-2xl border border-dashed border-[#2a2a2a] bg-[#121212] px-4 py-14 text-center">
               <Trophy className="mx-auto h-8 w-8 text-[#FF3038]/70" aria-hidden />
               <p className="mt-3 text-sm font-semibold text-white">
-                {loading ? "Loading…" : `No ${tab} tournaments yet`}
+                {loading
+                  ? "Loading…"
+                  : query.trim() || game
+                    ? "No tournaments match your filters"
+                    : `No ${tab} tournaments yet`}
               </p>
               <p className="mt-1 text-xs text-[#8a8a8a]">
-                {tab === "upcoming"
-                  ? "Be the first to host one for the community."
-                  : "Check the other tabs for action."}
+                {query.trim() || game
+                  ? "Try a different search or game."
+                  : tab === "upcoming"
+                    ? "Be the first to host one for the community."
+                    : "Check the other tabs for action."}
               </p>
+              {query.trim() || game ? (
+                <button
+                  type="button"
+                  onClick={() => { setQuery(""); setGame(""); }}
+                  className="mt-4 rounded-full border border-[#2a2a2a] px-4 py-2 text-sm font-semibold text-white hover:border-[#FF3038]/50"
+                >
+                  Clear filters
+                </button>
+              ) : null}
             </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
@@ -245,6 +261,15 @@ export function TournamentsClient({
                     {t.visibility === "community" ? (
                       <span className="absolute right-3 top-3 rounded-full bg-[#090909]/85 px-2.5 py-1 text-[11px] font-semibold text-white">
                         {t.communityName ?? "Community"}
+                      </span>
+                    ) : null}
+                    {t.viewerEntryStatus ? (
+                      <span className="absolute bottom-3 left-3 rounded-full bg-[#FF3038] px-2.5 py-1 text-[11px] font-bold text-white">
+                        ✓ You&apos;re {t.viewerEntryStatus === "pending" ? "pending approval" : "registered"}
+                      </span>
+                    ) : t.isOrganizer ? (
+                      <span className="absolute bottom-3 left-3 rounded-full bg-[#090909]/85 px-2.5 py-1 text-[11px] font-semibold text-white">
+                        You organize this
                       </span>
                     ) : null}
                   </div>
@@ -303,13 +328,21 @@ export function TournamentsClient({
               </h2>
               <ul className="mt-3 space-y-2">
                 {initialHistory.map((h) => (
-                  <li key={`${h.tournamentId}-${h.displayName}`}>
+                  <li key={h.tournamentId}>
                     <Link
                       href={`/tournaments/${h.tournamentId}`}
                       className="flex items-center justify-between gap-3 text-sm text-[#e8e8e8] hover:text-white"
                     >
                       <span className="min-w-0 truncate">
-                        {h.title} <span className="text-[#8a8a8a]">· {h.gameCategory}</span>
+                        {h.title}{" "}
+                        <span className="text-[#8a8a8a]">
+                          · {h.gameCategory} ·{" "}
+                          {h.isOrganizer && h.isParticipant
+                            ? "Organizer + participant"
+                            : h.isOrganizer
+                              ? "Organizer"
+                              : "Participant"}
+                        </span>
                       </span>
                       <span className="shrink-0 text-xs font-semibold text-[#FF3038]">
                         {h.placement === "champion"

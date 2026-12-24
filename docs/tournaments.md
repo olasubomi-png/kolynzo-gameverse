@@ -22,6 +22,12 @@ API returns `503 migration_required`; the rest of the site is unaffected.
 Do **not** re-run migration 009 or 010 alone afterwards — their type
 checks do not include `'tournament'`.
 
+Also apply **`migrations/012_tournament_self_notification.sql`** (additive,
+idempotent): it relaxes the notifications no-self check for tournament
+notifications so an organizer who registers for their own tournament gets
+the registration confirmation. Registration works before 012 is applied;
+only that self-confirmation is skipped until then.
+
 ## How it works
 
 - **Create** (`/tournaments/new`): any signed-in gamer. Title, game,

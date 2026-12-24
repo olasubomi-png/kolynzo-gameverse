@@ -191,10 +191,21 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="text-sm text-[#e8e8e8]">
-                    <span className="font-semibold text-white">
-                      @{n.actor.username}
-                    </span>{" "}
-                    {labelFor(n.type)}
+                    {n.type === "tournament" ? (
+                      <>
+                        <span className="font-semibold text-white">Tournament update</span>
+                        {n.isSelf
+                          ? " — you're registered / your tournament changed. Tap to view."
+                          : ` from @${n.actor.username}. Tap to view.`}
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-semibold text-white">
+                          @{n.actor.username}
+                        </span>{" "}
+                        {labelFor(n.type)}
+                      </>
+                    )}
                   </span>
                   <span className="mt-0.5 block text-[11px] text-[#8a8a8a]">
                     {formatRelative(n.createdAt)}

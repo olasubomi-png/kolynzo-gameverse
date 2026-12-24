@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Heart,
+  Loader2,
   MessageCircle,
   Play,
   Share2,
@@ -45,12 +46,39 @@ export function VideoFeedClient({
   const [muted, setMuted] = useState(true);
   const [activeIndex, setActiveIndex] = useState(0);
   const [pausedId, setPausedId] = useState<string | null>(null);
+  const [readyIds, setReadyIds] = useState<Set<string>>(new Set());
   const [commentVideoId, setCommentVideoId] = useState<string | null>(null);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
   const pausedIdRef = useRef<string | null>(null);
   const loadingRef = useRef(false);
+  const mutedRef = useRef(true);
+  const activeIndexRef = useRef(0);
+
+  // Robust autoplay: React's `muted` prop does not reliably set the
+  // DOM property before play(), and browsers reject unmuted autoplay.
+  // Set the property directly, and on rejection force muted + retry.
+  const tryPlay = useCallback((v: HTMLVideoElement) => {
+    v.muted = mutedRef.current;
+    void v.play().catch(() => {
+      if (!v.muted) {
+        mutedRef.current = true;
+        setMuted(true);
+        v.muted = true;
+        void v.play().catch(() => {});
+      }
+    });
+  }, []);
+
+  const markReady = useCallback((id: string) => {
+    setReadyIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
 
   const loadMore = useCallback(async () => {
     if (!cursor || loadingRef.current) return;
@@ -89,12 +117,13 @@ export function VideoFeedClient({
           const v = e.target as HTMLVideoElement;
           const idx = Number(v.dataset.index ?? -1);
           if (e.isIntersecting && e.intersectionRatio > 0.6) {
+            activeIndexRef.current = idx;
             setActiveIndex(idx);
             // Auto-load more when approaching the end of the feed.
             if (idx >= items.length - 3) void loadMore();
             setPausedId((cur) => (cur === v.dataset.vid ? cur : null));
             if (v.dataset.vid !== pausedIdRef.current) {
-              void v.play().catch(() => {});
+              tryPlay(v);
             }
           } else {
             v.pause();
@@ -105,7 +134,33 @@ export function VideoFeedClient({
     );
     videos.forEach((v) => io.observe(v));
     return () => io.disconnect();
-  }, [items, loadMore]);
+  }, [items, loadMore, tryPlay]);
+
+  // Kick the active video on mount and when the tab becomes visible
+  // again (autoplay can be deferred while hidden / not yet ready).
+  useEffect(() => {
+    const kick = () => {
+      if (document.visibilityState !== "visible") return;
+      const root = containerRef.current;
+      const v = root?.querySelector<HTMLVideoElement>(
+        `video[data-index="${activeIndexRef.current}"]`
+      );
+      if (v && v.paused && v.dataset.vid !== pausedIdRef.current) tryPlay(v);
+    };
+    kick();
+    document.addEventListener("visibilitychange", kick);
+    return () => document.removeEventListener("visibilitychange", kick);
+  }, [items, tryPlay]);
+
+  // Keep every element's muted property in sync with state.
+  useEffect(() => {
+    mutedRef.current = muted;
+    containerRef.current
+      ?.querySelectorAll<HTMLVideoElement>("video[data-vid]")
+      .forEach((v) => {
+        v.muted = muted;
+      });
+  }, [muted, items]);
 
   async function onLike(videoId: string) {
     if (!signedIn) {
@@ -208,24 +263,38 @@ export function VideoFeedClient({
           <article
             key={item.id}
             id={item.id}
-            className="relative h-dvh w-full snap-start snap-always overflow-hidden bg-black"
+            className="relative h-dvh w-full snap-start snap-always overflow-hidden bg-gradient-to-br from-[#1a0507] via-[#121212] to-black"
           >
             <video
               data-vid={item.id}
               data-index={index}
               src={item.videoUrl}
+              ref={(v) => {
+                if (v) v.muted = mutedRef.current;
+              }}
               className="absolute inset-0 h-full w-full object-cover object-center"
               loop
               playsInline
               muted={muted}
               autoPlay={index === 0}
               preload={index <= activeIndex + 1 ? "auto" : "metadata"}
+              onCanPlay={(e) => {
+                markReady(item.id);
+                if (
+                  index === activeIndexRef.current &&
+                  e.currentTarget.paused &&
+                  pausedIdRef.current !== item.id
+                ) {
+                  tryPlay(e.currentTarget);
+                }
+              }}
+              onPlaying={() => markReady(item.id)}
               onClick={(e) => {
                 const v = e.currentTarget;
                 if (v.paused) {
                   pausedIdRef.current = null;
                   setPausedId(null);
-                  void v.play().catch(() => {});
+                  tryPlay(v);
                 } else {
                   v.pause();
                   pausedIdRef.current = item.id;
@@ -234,6 +303,13 @@ export function VideoFeedClient({
               }}
             />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30" />
+
+            {index === activeIndex && !readyIds.has(item.id) && pausedId !== item.id ? (
+              <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3">
+                <Loader2 className="h-10 w-10 animate-spin text-[#FF3038]" aria-hidden />
+                <span className="text-xs font-medium text-white/70">Loading clip…</span>
+              </div>
+            ) : null}
 
             {pausedId === item.id ? (
               <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
@@ -290,7 +366,12 @@ export function VideoFeedClient({
               </button>
               <button
                 type="button"
-                onClick={() => setMuted((m) => !m)}
+                onClick={() =>
+                  setMuted((m) => {
+                    mutedRef.current = !m;
+                    return !m;
+                  })
+                }
                 className="rounded-full bg-black/35 p-2.5 text-white backdrop-blur-sm"
                 aria-label={muted ? "Unmute" : "Mute"}
               >
