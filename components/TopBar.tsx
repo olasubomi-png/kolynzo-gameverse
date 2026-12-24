@@ -14,9 +14,18 @@ export function TopBar({
 }) {
   const pathname = usePathname();
   const notifActive = pathname.startsWith("/notifications");
+  // On /feed the video is full-screen; chrome overlays it (TikTok-style)
+  // instead of taking layout space. lg:left-60 clears the sidebar.
+  const immersive = pathname === "/feed";
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#2a2a2a] bg-[#090909]/95 backdrop-blur">
+    <header
+      className={
+        immersive
+          ? "fixed inset-x-0 top-0 z-30 bg-gradient-to-b from-black/60 via-black/25 to-transparent lg:left-60"
+          : "sticky top-0 z-30 border-b border-[#2a2a2a] bg-[#090909]/95 backdrop-blur"
+      }
+    >
       <div className="flex items-center gap-3 px-3 py-2.5 sm:px-4">
         <div className="lg:hidden">
           <BrandLogo size="sm" />
@@ -30,7 +39,11 @@ export function TopBar({
           <input
             type="search"
             placeholder="Search games, creators, communities…"
-            className="w-full rounded-full border border-[#2a2a2a] bg-[#121212] py-2 pl-9 pr-3 text-sm text-white placeholder:text-[#8a8a8a] outline-none focus:border-[#FF3038]/60"
+            className={`w-full rounded-full border py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-[#FF3038]/60 ${
+              immersive
+                ? "border-white/20 bg-black/35 placeholder:text-white/60 backdrop-blur-sm"
+                : "border-[#2a2a2a] bg-[#121212] placeholder:text-[#8a8a8a]"
+            }`}
             aria-label="Search"
           />
         </div>

@@ -1,3 +1,4 @@
+import { AppMain } from "@/components/AppMain";
 import { Sidebar } from "@/components/Sidebar";
 import { TopBar } from "@/components/TopBar";
 import { MobileNav } from "@/components/MobileNav";
@@ -51,9 +52,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
           authSlot={<AuthButtonsServer />}
           unreadNotifications={unreadNotifications}
         />
-        <main className="mx-auto w-full max-w-6xl flex-1 px-3 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-5 sm:px-4 lg:pb-5">
-          {children}
-        </main>
+        <AppMain>{children}</AppMain>
         <MobileNav profileUsername={profileUsername} signedIn={signedIn} unreadMessages={unreadMessages} />
       </div>
     </div>

@@ -28,14 +28,12 @@ export default async function FeedPage() {
   });
 
   return (
-    <div className="-mx-3 -mt-5 mb-0 sm:-mx-4 lg:mx-0 lg:mt-0">
-      <Suspense fallback={<div className="min-h-[50vh] bg-black" />}>
-        <VideoFeedClient
-          initialItems={items}
-          initialCursor={nextCursor}
-          signedIn={Boolean(session?.user)}
-        />
-      </Suspense>
-    </div>
+    <Suspense fallback={<div className="h-dvh w-full bg-black" />}>
+      <VideoFeedClient
+        initialItems={items}
+        initialCursor={nextCursor}
+        signedIn={Boolean(session?.user)}
+      />
+    </Suspense>
   );
 }

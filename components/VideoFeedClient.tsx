@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Heart,
   MessageCircle,
+  Play,
   Share2,
   Volume2,
   VolumeX,
@@ -19,8 +21,18 @@ type Props = {
 };
 
 /**
- * Immersive mobile feed: each card fills viewport between top chrome and bottom nav.
- * object-contain keeps full frame without stretch.
+ * TikTok-style full-screen feed.
+ *
+ * Mobile: each video fills the entire viewport (100dvh x 100vw,
+ * edge to edge) with object-cover — overflow is cropped exactly
+ * like TikTok, no letterbox bars. TopBar and MobileNav overlay the
+ * video (see TopBar/MobileNav/AppMain route-scoped immersive mode).
+ * Desktop (lg): full-height stage centered beside the sidebar,
+ * width capped at a 9/16 phone-like aspect, still object-cover.
+ *
+ * Vertical snap scrolling, one video per screen; only the active
+ * video plays; tap toggles pause/play; mute persists across videos;
+ * more clips auto-load near the end.
  */
 export function VideoFeedClient({
   initialItems,
@@ -31,12 +43,18 @@ export function VideoFeedClient({
   const [cursor, setCursor] = useState(initialCursor);
   const [loadingMore, setLoadingMore] = useState(false);
   const [muted, setMuted] = useState(true);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [pausedId, setPausedId] = useState<string | null>(null);
   const [commentVideoId, setCommentVideoId] = useState<string | null>(null);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
+  const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
+  const pausedIdRef = useRef<string | null>(null);
+  const loadingRef = useRef(false);
 
   const loadMore = useCallback(async () => {
-    if (!cursor || loadingMore) return;
+    if (!cursor || loadingRef.current) return;
+    loadingRef.current = true;
     setLoadingMore(true);
     try {
       const res = await fetch(
@@ -44,37 +62,54 @@ export function VideoFeedClient({
         { credentials: "same-origin" }
       );
       const data = await res.json();
-      setItems((prev) => [...prev, ...(data.items || [])]);
+      setItems((prev) => {
+        const seen = new Set(prev.map((it) => it.id));
+        const fresh = (data.items || []).filter(
+          (it: FeedVideo) => !seen.has(it.id)
+        );
+        return [...prev, ...fresh];
+      });
       setCursor(data.nextCursor ?? null);
+    } catch {
+      /* keep cursor so a later scroll can retry */
     } finally {
+      loadingRef.current = false;
       setLoadingMore(false);
     }
-  }, [cursor, loadingMore]);
+  }, [cursor]);
 
+  // Only the active (mostly visible) video plays.
   useEffect(() => {
     const root = containerRef.current;
     if (!root) return;
-    const videos = root.querySelectorAll("video[data-vid]");
+    const videos = root.querySelectorAll<HTMLVideoElement>("video[data-vid]");
     const io = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
           const v = e.target as HTMLVideoElement;
-          if (e.isIntersecting && e.intersectionRatio > 0.55) {
-            void v.play().catch(() => {});
+          const idx = Number(v.dataset.index ?? -1);
+          if (e.isIntersecting && e.intersectionRatio > 0.6) {
+            setActiveIndex(idx);
+            // Auto-load more when approaching the end of the feed.
+            if (idx >= items.length - 3) void loadMore();
+            setPausedId((cur) => (cur === v.dataset.vid ? cur : null));
+            if (v.dataset.vid !== pausedIdRef.current) {
+              void v.play().catch(() => {});
+            }
           } else {
             v.pause();
           }
         }
       },
-      { root, threshold: [0.55] }
+      { root, threshold: [0.6] }
     );
     videos.forEach((v) => io.observe(v));
     return () => io.disconnect();
-  }, [items]);
+  }, [items, loadMore]);
 
   async function onLike(videoId: string) {
     if (!signedIn) {
-      window.location.href = "/auth/sign-in";
+      router.push("/auth/sign-in");
       return;
     }
     // Optimistic update
@@ -97,7 +132,6 @@ export function VideoFeedClient({
         body: JSON.stringify({ videoId }),
       });
       if (!res.ok) {
-        // revert by refetching state from server response failure — toggle back
         setItems((prev) =>
           prev.map((it) => {
             if (it.id !== videoId) return it;
@@ -148,7 +182,7 @@ export function VideoFeedClient({
 
   if (items.length === 0) {
     return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center px-6 text-center">
+      <div className="flex h-dvh w-full flex-col items-center justify-center bg-black px-6 text-center">
         <p className="text-lg font-semibold text-white">No clips yet</p>
         <p className="mt-2 max-w-sm text-sm text-[#8a8a8a]">
           Published gaming videos will appear here. Upload from Create when you
@@ -164,55 +198,67 @@ export function VideoFeedClient({
     );
   }
 
-  // Mobile: top bar ~52px + bottom nav ~64px + safe area ≈ 8.5rem
-  // Desktop (lg): no bottom nav — taller stage
-  const stageClass =
-    "h-[calc(100dvh-8.75rem)] max-h-[calc(100dvh-8.75rem)] lg:h-[calc(100dvh-4.5rem)] lg:max-h-[calc(100dvh-4.5rem)]";
-
   return (
     <>
       <div
         ref={containerRef}
-        className={`mx-auto w-full max-w-lg snap-y snap-mandatory overflow-y-scroll scroll-smooth bg-black ${stageClass}`}
+        className="no-scrollbar relative mx-auto h-dvh w-full snap-y snap-mandatory overflow-y-scroll overscroll-contain bg-black lg:w-[min(100%,calc(100dvh*9/16))]"
       >
-        {items.map((item) => (
+        {items.map((item, index) => (
           <article
             key={item.id}
             id={item.id}
-            className={`relative w-full snap-start snap-always bg-black ${stageClass}`}
+            className="relative h-dvh w-full snap-start snap-always overflow-hidden bg-black"
           >
             <video
               data-vid={item.id}
+              data-index={index}
               src={item.videoUrl}
-              className="absolute inset-0 h-full w-full object-contain object-center"
+              className="absolute inset-0 h-full w-full object-cover object-center"
               loop
               playsInline
               muted={muted}
-              preload="metadata"
+              autoPlay={index === 0}
+              preload={index <= activeIndex + 1 ? "auto" : "metadata"}
               onClick={(e) => {
                 const v = e.currentTarget;
-                if (v.paused) void v.play();
-                else v.pause();
+                if (v.paused) {
+                  pausedIdRef.current = null;
+                  setPausedId(null);
+                  void v.play().catch(() => {});
+                } else {
+                  v.pause();
+                  pausedIdRef.current = item.id;
+                  setPausedId(item.id);
+                }
               }}
             />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30" />
 
-            {/* Side actions — clear of bottom nav */}
-            <div className="absolute bottom-4 right-2 z-20 flex flex-col items-center gap-4 pb-[env(safe-area-inset-bottom)] sm:bottom-6 sm:right-3">
+            {pausedId === item.id ? (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                <span className="rounded-full bg-black/45 p-5 backdrop-blur-sm">
+                  <Play className="h-12 w-12 fill-white text-white" />
+                </span>
+              </div>
+            ) : null}
+
+            {/* Side action rail — TikTok position, clear of bottom nav */}
+            <div className="absolute bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-2 z-20 flex flex-col items-center gap-4 sm:right-3 lg:bottom-8">
               <button
                 type="button"
                 onClick={() => void onLike(item.id)}
                 className="flex flex-col items-center text-white"
                 aria-label={item.likedByMe ? "Unlike" : "Like"}
               >
-                <span className="rounded-full bg-black/35 p-2 backdrop-blur-sm">
+                <span className="rounded-full bg-black/35 p-2.5 backdrop-blur-sm">
                   <Heart
-                    className={`h-7 w-7 ${
+                    className={`h-7 w-7 drop-shadow ${
                       item.likedByMe ? "fill-[#FF3038] text-[#FF3038]" : ""
                     }`}
                   />
                 </span>
-                <span className="mt-0.5 text-xs font-semibold tabular-nums">
+                <span className="mt-0.5 text-xs font-semibold tabular-nums drop-shadow">
                   {item.likeCount}
                 </span>
               </button>
@@ -222,10 +268,10 @@ export function VideoFeedClient({
                 className="flex flex-col items-center text-white"
                 aria-label="Comments"
               >
-                <span className="rounded-full bg-black/35 p-2 backdrop-blur-sm">
-                  <MessageCircle className="h-7 w-7" />
+                <span className="rounded-full bg-black/35 p-2.5 backdrop-blur-sm">
+                  <MessageCircle className="h-7 w-7 drop-shadow" />
                 </span>
-                <span className="mt-0.5 text-xs font-semibold tabular-nums">
+                <span className="mt-0.5 text-xs font-semibold tabular-nums drop-shadow">
                   {item.commentCount}
                 </span>
               </button>
@@ -235,34 +281,34 @@ export function VideoFeedClient({
                 className="flex flex-col items-center text-white"
                 aria-label="Share"
               >
-                <span className="rounded-full bg-black/35 p-2 backdrop-blur-sm">
-                  <Share2 className="h-6 w-6" />
+                <span className="rounded-full bg-black/35 p-2.5 backdrop-blur-sm">
+                  <Share2 className="h-6 w-6 drop-shadow" />
                 </span>
-                <span className="mt-0.5 text-[10px] font-medium">
+                <span className="mt-0.5 text-[10px] font-medium drop-shadow">
                   {shareMsg === item.id ? "Copied" : "Share"}
                 </span>
               </button>
               <button
                 type="button"
                 onClick={() => setMuted((m) => !m)}
-                className="rounded-full bg-black/35 p-2 text-white backdrop-blur-sm"
+                className="rounded-full bg-black/35 p-2.5 text-white backdrop-blur-sm"
                 aria-label={muted ? "Unmute" : "Mute"}
               >
                 {muted ? (
-                  <VolumeX className="h-5 w-5" />
+                  <VolumeX className="h-5 w-5 drop-shadow" />
                 ) : (
-                  <Volume2 className="h-5 w-5" />
+                  <Volume2 className="h-5 w-5 drop-shadow" />
                 )}
               </button>
             </div>
 
-            {/* Caption / creator */}
-            <div className="absolute bottom-3 left-0 right-16 z-10 space-y-1.5 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:bottom-5 sm:right-20">
+            {/* Caption / creator — bottom-left, above bottom nav */}
+            <div className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-0 right-20 z-10 space-y-1.5 p-3 sm:right-24 lg:bottom-6">
               <Link
                 href={`/u/${item.creator.username}`}
                 className="inline-flex items-center gap-2"
               >
-                <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-[#1a1a1a] text-xs font-bold text-[#FF3038]">
+                <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-white/30 bg-[#1a1a1a] text-xs font-bold text-[#FF3038]">
                   {item.creator.avatarUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -284,7 +330,7 @@ export function VideoFeedClient({
                 </p>
               ) : null}
               {item.gameTitle ? (
-                <span className="inline-block rounded-full bg-[#FF3038]/25 px-2 py-0.5 text-[11px] font-medium text-[#FF3038]">
+                <span className="inline-block rounded-full bg-[#FF3038]/25 px-2 py-0.5 text-[11px] font-medium text-[#FF3038] backdrop-blur-sm">
                   {item.gameTitle}
                 </span>
               ) : null}
@@ -292,16 +338,9 @@ export function VideoFeedClient({
           </article>
         ))}
 
-        {cursor ? (
-          <div className="flex justify-center bg-black py-6">
-            <button
-              type="button"
-              onClick={() => void loadMore()}
-              disabled={loadingMore}
-              className="rounded-full border border-[#2a2a2a] px-4 py-2 text-sm text-[#c8c8c8]"
-            >
-              {loadingMore ? "Loading…" : "Load more"}
-            </button>
+        {loadingMore ? (
+          <div className="pointer-events-none absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/50 px-3 py-1 text-xs text-white/90 backdrop-blur-sm lg:bottom-6">
+            Loading more…
           </div>
         ) : null}
       </div>

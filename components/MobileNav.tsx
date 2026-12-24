@@ -42,8 +42,18 @@ export function MobileNav({
     { href: profileHref, label: "Profile", icon: User, profile: true as const },
   ];
 
+  // On /feed the nav overlays the full-screen video (TikTok-style):
+  // transparent with a legibility gradient instead of a solid bar.
+  const immersive = pathname === "/feed";
+
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-[#2a2a2a] bg-[#090909]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+    <nav
+      className={`fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)] lg:hidden ${
+        immersive
+          ? "bg-gradient-to-t from-black/70 via-black/30 to-transparent"
+          : "border-t border-[#2a2a2a] bg-[#090909]/95 backdrop-blur"
+      }`}
+    >
       <ul className="grid grid-cols-5">
         {items.map((item) => {
           const Icon = item.icon;
@@ -75,7 +85,9 @@ export function MobileNav({
                     ? "text-white"
                     : active
                       ? "text-[#FF3038]"
-                      : "text-[#8a8a8a]"
+                      : immersive
+                        ? "text-white/85 drop-shadow"
+                        : "text-[#8a8a8a]"
                 }`}
               >
                 {isCreate ? (
