@@ -237,7 +237,7 @@ export function DirectChat({
   const lastMineId = [...messages].reverse().find((m) => m.mine)?.id;
 
   return (
-    <div className="mx-auto flex max-w-lg flex-col pb-24">
+    <div className="mx-auto flex min-h-[calc(100dvh-12rem)] max-w-lg flex-col lg:min-h-[calc(100dvh-9rem)]">
       <header className="sticky top-0 z-10 -mx-3 flex items-center gap-3 border-b border-[#2a2a2a] bg-[#090909]/95 px-3 py-3 backdrop-blur sm:-mx-4 sm:px-4">
         <Link
           href="/messages"

@@ -91,7 +91,7 @@ export function AuthButtons({ initialUser = null }: Props) {
           title={label}
         >
           <User className="h-4 w-4 shrink-0" aria-hidden />
-          <span className="hidden max-w-[8rem] truncate sm:inline">{label}</span>
+          <span className="hidden max-w-[11rem] truncate sm:inline">{label}</span>
         </Link>
         <Link
           href="/account"
