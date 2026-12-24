@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CalendarDays, Crown, ShieldAlert, Trophy, Users } from "lucide-react";
 import type {
   TournamentDetail,
@@ -32,6 +32,7 @@ export function TournamentDetailClient({
   const [busy, setBusy] = useState<string | null>(null);
   const [teamName, setTeamName] = useState("");
   const [teammates, setTeammates] = useState("");
+  const [confirmAction, setConfirmAction] = useState<"withdraw" | "cancel" | null>(null);
 
   const myEntry = detail.entries.find((e) => e.id === detail.viewerEntryId);
   const approved = detail.entries.filter((e) => e.status === "approved");
@@ -153,10 +154,7 @@ export function TournamentDetailClient({
                 </span>
                 {myEntry.captainId === viewerId ? (
                   <button type="button" disabled={busy !== null} className={ghostBtn}
-                    onClick={() => {
-                      if (window.confirm("Withdraw from this tournament? Your spot will be freed for another gamer."))
-                        void act("withdraw", `/api/tournaments/${t.id}/register`, { action: "withdraw" });
-                    }}>
+                    onClick={() => setConfirmAction("withdraw")}>
                     Withdraw
                   </button>
                 ) : null}
@@ -169,10 +167,7 @@ export function TournamentDetailClient({
                   {busy === "start" ? "Generating bracket…" : `Generate bracket & start (${approved.length} approved)`}
                 </button>
                 <button type="button" disabled={busy !== null} className={ghostBtn}
-                  onClick={() => {
-                    if (window.confirm("Cancel this tournament? Registered gamers will be notified and this cannot be undone."))
-                      void act("cancel", `/api/tournaments/${t.id}/cancel`, {});
-                  }}>
+                  onClick={() => setConfirmAction("cancel")}>
                   Cancel tournament
                 </button>
               </>
@@ -332,6 +327,96 @@ export function TournamentDetailClient({
           </p>
         </section>
       ) : null}
+
+      {confirmAction ? (
+        <ConfirmModal
+          title={
+            confirmAction === "cancel"
+              ? "Cancel this tournament?"
+              : "Withdraw from this tournament?"
+          }
+          message={
+            confirmAction === "cancel"
+              ? "Registered gamers will be notified and this cannot be undone."
+              : "Your spot will be freed for another gamer."
+          }
+          keepLabel={confirmAction === "cancel" ? "Keep tournament" : "Stay registered"}
+          confirmLabel={confirmAction === "cancel" ? "Yes, cancel it" : "Yes, withdraw"}
+          onDismiss={() => setConfirmAction(null)}
+          onConfirm={() => {
+            const action = confirmAction;
+            setConfirmAction(null);
+            if (action === "cancel") {
+              void act("cancel", `/api/tournaments/${t.id}/cancel`, {});
+            } else {
+              void act("withdraw", `/api/tournaments/${t.id}/register`, { action: "withdraw" });
+            }
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function ConfirmModal({
+  title,
+  message,
+  keepLabel,
+  confirmLabel,
+  onDismiss,
+  onConfirm,
+}: {
+  title: string;
+  message: string;
+  keepLabel: string;
+  confirmLabel: string;
+  onDismiss: () => void;
+  onConfirm: () => void;
+}) {
+  const keepRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    keepRef.current?.focus();
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onDismiss();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onDismiss]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 backdrop-blur-sm sm:items-center"
+      onClick={onDismiss}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tournament-confirm-title"
+        aria-describedby="tournament-confirm-message"
+        className="w-full max-w-sm rounded-2xl border border-[#2a2a2a] bg-[#121212] p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id="tournament-confirm-title" className="text-lg font-bold text-white">
+          {title}
+        </h2>
+        <p id="tournament-confirm-message" className="mt-2 text-sm text-[#c8c8c8]">
+          {message}
+        </p>
+        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button
+            ref={keepRef}
+            type="button"
+            className={ghostBtn}
+            onClick={onDismiss}
+          >
+            {keepLabel}
+          </button>
+          <button type="button" className={primaryBtn} onClick={onConfirm}>
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -192,12 +192,23 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
                 <span className="min-w-0 flex-1">
                   <span className="text-sm text-[#e8e8e8]">
                     {n.type === "tournament" ? (
-                      <>
-                        <span className="font-semibold text-white">Tournament update</span>
-                        {n.isSelf
-                          ? " — you're registered / your tournament changed. Tap to view."
-                          : ` from @${n.actor.username}. Tap to view.`}
-                      </>
+                      n.isSelf ? (
+                        <>
+                          You&apos;re registered for{" "}
+                          <span className="font-semibold text-white">
+                            {n.tournamentTitle ?? "a tournament"}
+                          </span>
+                          . Tap to view.
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-semibold text-white">
+                            Tournament update
+                            {n.tournamentTitle ? `: ${n.tournamentTitle}` : ""}
+                          </span>
+                          {` from @${n.actor.username}. Tap to view.`}
+                        </>
+                      )
                     ) : (
                       <>
                         <span className="font-semibold text-white">

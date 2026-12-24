@@ -27,6 +27,8 @@ export type NotificationItem = {
   streamPublicId: string | null;
   /** Tournament id (for /tournaments/<id> links), Phase 9. */
   tournamentId: string | null;
+  /** Tournament title for display, when the tournaments table exists. */
+  tournamentTitle: string | null;
   /** True when actor === recipient (e.g. own registration confirmation). */
   isSelf: boolean;
 };
@@ -89,19 +91,27 @@ export async function listNotifications(
   // tournament_id with 011; keep existing notifications working before
   // any of them are applied by trying progressively older schemas.
   const variants = [
-    `n.conversation_id, ls.public_id AS stream_public_id, n.tournament_id`,
-    `n.conversation_id, ls.public_id AS stream_public_id, NULL AS tournament_id`,
-    `NULL AS conversation_id, ls.public_id AS stream_public_id, NULL AS tournament_id`,
-    `n.conversation_id, NULL AS stream_public_id, NULL AS tournament_id`,
-    `NULL AS conversation_id, NULL AS stream_public_id, NULL AS tournament_id`,
+    `n.conversation_id, ls.public_id AS stream_public_id, n.tournament_id, tr.title AS tournament_title`,
+    `n.conversation_id, ls.public_id AS stream_public_id, n.tournament_id, NULL AS tournament_title`,
+    `n.conversation_id, ls.public_id AS stream_public_id, NULL AS tournament_id, NULL AS tournament_title`,
+    `NULL AS conversation_id, ls.public_id AS stream_public_id, NULL AS tournament_id, NULL AS tournament_title`,
+    `n.conversation_id, NULL AS stream_public_id, NULL AS tournament_id, NULL AS tournament_title`,
+    `NULL AS conversation_id, NULL AS stream_public_id, NULL AS tournament_id, NULL AS tournament_title`,
   ];
   try {
     let res;
     let lastErr: unknown = null;
     for (const cols of variants) {
-      const join = cols.includes("ls.public_id")
-        ? "LEFT JOIN live_streams ls ON ls.id = n.stream_id"
-        : "";
+      const join = [
+        cols.includes("ls.public_id")
+          ? "LEFT JOIN live_streams ls ON ls.id = n.stream_id"
+          : "",
+        cols.includes("tr.title")
+          ? "LEFT JOIN tournaments tr ON tr.id = n.tournament_id"
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n           ");
       try {
         res = await query(
           `SELECT
@@ -124,7 +134,9 @@ export async function listNotifications(
           !msg.includes("conversation_id") &&
           !msg.includes("stream_id") &&
           !msg.includes("live_streams") &&
-          !msg.includes("tournament_id")
+          !msg.includes("tournament_id") &&
+          !msg.includes("tournament_title") &&
+          !msg.includes("tournaments")
         ) {
           throw err;
         }
@@ -147,6 +159,7 @@ export async function listNotifications(
       conversationId: r.conversation_id ? String(r.conversation_id) : null,
       streamPublicId: r.stream_public_id ? String(r.stream_public_id) : null,
       tournamentId: r.tournament_id ? String(r.tournament_id) : null,
+      tournamentTitle: r.tournament_title ? String(r.tournament_title) : null,
       isSelf: String(r.actor_id) === recipientId,
     }));
   } catch (err) {
