@@ -5,7 +5,8 @@ export type NotificationType =
   | "comment"
   | "reply"
   | "follow"
-  | "message";
+  | "message"
+  | "live";
 
 export type NotificationItem = {
   id: string;
@@ -21,6 +22,8 @@ export type NotificationItem = {
   videoId: string | null;
   commentId: string | null;
   conversationId: string | null;
+  /** Live stream public id (for /live/<publicId> links), Phase 8. */
+  streamPublicId: string | null;
 };
 
 /**
@@ -77,39 +80,50 @@ export async function listNotifications(
   recipientId: string,
   limit = 50
 ): Promise<NotificationItem[]> {
+  // conversation_id arrives with migration 009 and stream_id with
+  // migration 010; keep existing notifications working before either
+  // (or both) are applied by trying progressively older schemas.
+  const variants = [
+    `n.conversation_id, ls.public_id AS stream_public_id`,
+    `NULL AS conversation_id, ls.public_id AS stream_public_id`,
+    `n.conversation_id, NULL AS stream_public_id`,
+    `NULL AS conversation_id, NULL AS stream_public_id`,
+  ];
   try {
     let res;
-    try {
-      res = await query(
-        `SELECT
-           n.id, n.type, n.read_at, n.created_at, n.video_id, n.comment_id,
-           n.conversation_id,
-           p.id AS actor_id, p.username, p.display_name, p.avatar_url
-         FROM gamer_notifications n
-         JOIN gamer_profiles p ON p.id = n.actor_id
-         WHERE n.recipient_id = $1
-         ORDER BY n.created_at DESC
-         LIMIT $2`,
-        [recipientId, limit]
-      );
-    } catch (err) {
-      // conversation_id arrives with migration 009; keep existing
-      // notifications working before it is applied.
-      const msg = err instanceof Error ? err.message : "";
-      if (!msg.includes("conversation_id")) throw err;
-      res = await query(
-        `SELECT
-           n.id, n.type, n.read_at, n.created_at, n.video_id, n.comment_id,
-           NULL AS conversation_id,
-           p.id AS actor_id, p.username, p.display_name, p.avatar_url
-         FROM gamer_notifications n
-         JOIN gamer_profiles p ON p.id = n.actor_id
-         WHERE n.recipient_id = $1
-         ORDER BY n.created_at DESC
-         LIMIT $2`,
-        [recipientId, limit]
-      );
+    let lastErr: unknown = null;
+    for (const cols of variants) {
+      const join = cols.includes("ls.public_id")
+        ? "LEFT JOIN live_streams ls ON ls.id = n.stream_id"
+        : "";
+      try {
+        res = await query(
+          `SELECT
+             n.id, n.type, n.read_at, n.created_at, n.video_id, n.comment_id,
+             ${cols},
+             p.id AS actor_id, p.username, p.display_name, p.avatar_url
+           FROM gamer_notifications n
+           JOIN gamer_profiles p ON p.id = n.actor_id
+           ${join}
+           WHERE n.recipient_id = $1
+           ORDER BY n.created_at DESC
+           LIMIT $2`,
+          [recipientId, limit]
+        );
+        break;
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : "";
+        if (
+          !msg.includes("conversation_id") &&
+          !msg.includes("stream_id") &&
+          !msg.includes("live_streams")
+        ) {
+          throw err;
+        }
+      }
     }
+    if (!res) throw lastErr;
     return res.rows.map((r) => ({
       id: String(r.id),
       type: r.type as NotificationType,
@@ -124,6 +138,7 @@ export async function listNotifications(
       videoId: r.video_id ? String(r.video_id) : null,
       commentId: r.comment_id ? String(r.comment_id) : null,
       conversationId: r.conversation_id ? String(r.conversation_id) : null,
+      streamPublicId: r.stream_public_id ? String(r.stream_public_id) : null,
     }));
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";

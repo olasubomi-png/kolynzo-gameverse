@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Bell, Heart, MessageCircle, UserPlus } from "lucide-react";
+import { Bell, Heart, MessageCircle, Radio, UserPlus } from "lucide-react";
 import type { NotificationItem } from "@/lib/notifications";
 
 type Props = {
@@ -87,6 +87,11 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
       await markRead(n.id);
     }
 
+    if (n.type === "live" && n.streamPublicId) {
+      router.push(`/live/${encodeURIComponent(n.streamPublicId)}`);
+      return;
+    }
+
     if (n.type === "message" && n.conversationId) {
       router.push(`/messages/${encodeURIComponent(n.conversationId)}`);
       return;
@@ -138,7 +143,7 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
           <Bell className="mx-auto h-8 w-8 text-[#FF3038]/70" />
           <p className="mt-3 text-sm font-semibold text-white">No notifications yet</p>
           <p className="mt-1 text-xs text-[#8a8a8a]">
-            Likes, comments, replies, new followers, and direct messages will show up here.
+            Likes, comments, replies, new followers, direct messages, and live streams will show up here.
           </p>
         </div>
       ) : (
@@ -168,6 +173,8 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
                   <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#090909] text-[#FF3038]">
                     {n.type === "like" ? (
                       <Heart className="h-3 w-3 fill-[#FF3038]" />
+                    ) : n.type === "live" ? (
+                      <Radio className="h-3 w-3" />
                     ) : n.type === "follow" ? (
                       <UserPlus className="h-3 w-3" />
                     ) : (
@@ -220,6 +227,8 @@ function labelFor(type: NotificationItem["type"]): string {
       return "started following you";
     case "message":
       return "sent you a message";
+    case "live":
+      return "is live now";
     default:
       return "interacted with you";
   }

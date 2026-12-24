@@ -50,6 +50,14 @@ export function Sidebar({
       <div className="flex items-center gap-2 border-b border-[#2a2a2a] px-4 py-4">
         <BrandLogo size="md" showWordmark />
       </div>
+      <div className="px-3 pt-4">
+        <Link
+          href="/live/go"
+          className="block rounded-full bg-[#FF3038] px-4 py-2.5 text-center text-sm font-bold text-white shadow-[0_0_16px_rgba(255,48,56,0.45)] transition hover:bg-[#c41e26]"
+        >
+          ● Go Live
+        </Link>
+      </div>
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
         {items.map((item) => {
           const Icon = ICONS[item.icon as keyof typeof ICONS] || Home;
