@@ -13,6 +13,18 @@ export class VideoError extends Error {
 const MAX_CAPTION = 300;
 const MAX_GAME = 64;
 
+/**
+ * Cache-bust stored video URLs for playback. A feed video was transcoded
+ * from HEVC to H.264 and overwritten at the same Blob URL, but browsers
+ * holding the old file in their 30-day cache kept rendering black.
+ * Appending ?v=2 forces a fresh fetch of the current file. Playback-only:
+ * the stored URL is unchanged, so publish/upload validation is unaffected.
+ */
+export function cacheBustedVideoUrl(url: string): string {
+  if (!url || url.includes("?")) return url;
+  return `${url}?v=2`;
+}
+
 export function sanitizeCaption(v: string): string {
   return v.trim().slice(0, MAX_CAPTION);
 }
@@ -97,7 +109,7 @@ export async function listPublicFeed(opts: {
 
     const items: FeedVideo[] = res.rows.map((row) => ({
       id: String(row.id),
-      videoUrl: String(row.video_url),
+      videoUrl: cacheBustedVideoUrl(String(row.video_url)),
       caption: String(row.caption || ""),
       gameTitle: String(row.game_title || ""),
       createdAt: new Date(String(row.created_at)).toISOString(),
@@ -456,7 +468,7 @@ export async function listLikedVideos(
     );
     return res.rows.map((r) => ({
       id: String(r.id),
-      videoUrl: String(r.video_url),
+      videoUrl: cacheBustedVideoUrl(String(r.video_url)),
       caption: String(r.caption || ""),
       gameTitle: String(r.game_title || ""),
       createdAt: new Date(String(r.created_at)).toISOString(),
@@ -521,7 +533,7 @@ export async function listCreatorVideos(
     );
     return res.rows.map((r) => ({
       id: String(r.id),
-      videoUrl: String(r.video_url),
+      videoUrl: cacheBustedVideoUrl(String(r.video_url)),
       caption: String(r.caption || ""),
       gameTitle: String(r.game_title || ""),
       createdAt: new Date(String(r.created_at)).toISOString(),
