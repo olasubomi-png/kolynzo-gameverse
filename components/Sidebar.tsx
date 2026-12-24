@@ -28,8 +28,10 @@ const ICONS = {
 
 export function Sidebar({
   unreadNotifications = 0,
+  unreadMessages = 0,
 }: {
   unreadNotifications?: number;
+  unreadMessages?: number;
 }) {
   const pathname = usePathname();
 
@@ -56,6 +58,11 @@ export function Sidebar({
               ? pathname === "/"
               : pathname.startsWith(item.href);
           const isNotif = item.href === "/notifications";
+          const badge = isNotif
+            ? unreadNotifications
+            : item.href === "/messages"
+              ? unreadMessages
+              : 0;
           return (
             <Link
               key={item.href}
@@ -71,9 +78,9 @@ export function Sidebar({
                   className={`h-4 w-4 ${active ? "text-[#FF3038]" : ""}`}
                   aria-hidden
                 />
-                {isNotif && unreadNotifications > 0 ? (
+                {badge > 0 ? (
                   <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF3038] px-0.5 text-[9px] font-bold text-white">
-                    {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                    {badge > 99 ? "99+" : badge}
                   </span>
                 ) : null}
               </span>

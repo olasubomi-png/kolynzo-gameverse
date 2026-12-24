@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { auth } from "@/lib/auth/server";
 import { FollowButton } from "@/components/FollowButton";
+import { MessageButton } from "@/components/MessageButton";
 import { ShareProfileButton } from "@/components/ShareProfileButton";
 import { ProfileContentTabs } from "@/components/ProfileContentTabs";
 import {
@@ -123,10 +124,13 @@ export default async function PublicProfilePage({ params }: Props) {
                 Edit profile
               </Link>
             ) : session?.user ? (
-              <FollowButton
-                username={profile.username}
-                initialState={followState}
-              />
+              <>
+                <FollowButton
+                  username={profile.username}
+                  initialState={followState}
+                />
+                <MessageButton username={profile.username} />
+              </>
             ) : (
               <Link
                 href="/auth/sign-in"

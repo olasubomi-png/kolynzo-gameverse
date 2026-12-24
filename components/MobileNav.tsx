@@ -14,11 +14,13 @@ type Props = {
   profileUsername?: string | null;
   /** When true, Home points at /feed (primary signed-in experience). */
   signedIn?: boolean;
+  unreadMessages?: number;
 };
 
 export function MobileNav({
   profileUsername = null,
   signedIn = false,
+  unreadMessages = 0,
 }: Props) {
   const pathname = usePathname();
 
@@ -81,10 +83,17 @@ export function MobileNav({
                     <Icon className="h-5 w-5 text-white" aria-hidden />
                   </span>
                 ) : (
-                  <Icon
-                    className={`h-5 w-5 ${active ? "text-[#FF3038]" : ""}`}
-                    aria-hidden
-                  />
+                  <span className="relative">
+                    <Icon
+                      className={`h-5 w-5 ${active ? "text-[#FF3038]" : ""}`}
+                      aria-hidden
+                    />
+                    {isMessages && unreadMessages > 0 ? (
+                      <span className="absolute -right-2.5 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF3038] px-0.5 text-[9px] font-bold text-white">
+                        {unreadMessages > 99 ? "99+" : unreadMessages}
+                      </span>
+                    ) : null}
+                  </span>
                 )}
                 {item.label}
               </Link>

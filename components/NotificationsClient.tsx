@@ -87,6 +87,11 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
       await markRead(n.id);
     }
 
+    if (n.type === "message" && n.conversationId) {
+      router.push(`/messages/${encodeURIComponent(n.conversationId)}`);
+      return;
+    }
+
     if (n.type === "follow") {
       router.push(`/u/${encodeURIComponent(n.actor.username)}`);
       return;
@@ -133,7 +138,7 @@ export function NotificationsClient({ initialItems, initialUnread }: Props) {
           <Bell className="mx-auto h-8 w-8 text-[#FF3038]/70" />
           <p className="mt-3 text-sm font-semibold text-white">No notifications yet</p>
           <p className="mt-1 text-xs text-[#8a8a8a]">
-            Likes, comments, replies, and new followers will show up here.
+            Likes, comments, replies, new followers, and direct messages will show up here.
           </p>
         </div>
       ) : (
@@ -213,6 +218,8 @@ function labelFor(type: NotificationItem["type"]): string {
       return "replied to your comment";
     case "follow":
       return "started following you";
+    case "message":
+      return "sent you a message";
     default:
       return "interacted with you";
   }

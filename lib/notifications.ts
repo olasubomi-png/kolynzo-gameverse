@@ -1,6 +1,11 @@
 import { query } from "@/lib/db";
 
-export type NotificationType = "like" | "comment" | "reply" | "follow";
+export type NotificationType =
+  | "like"
+  | "comment"
+  | "reply"
+  | "follow"
+  | "message";
 
 export type NotificationItem = {
   id: string;
@@ -15,6 +20,7 @@ export type NotificationItem = {
   };
   videoId: string | null;
   commentId: string | null;
+  conversationId: string | null;
 };
 
 /**
@@ -72,17 +78,38 @@ export async function listNotifications(
   limit = 50
 ): Promise<NotificationItem[]> {
   try {
-    const res = await query(
-      `SELECT
-         n.id, n.type, n.read_at, n.created_at, n.video_id, n.comment_id,
-         p.id AS actor_id, p.username, p.display_name, p.avatar_url
-       FROM gamer_notifications n
-       JOIN gamer_profiles p ON p.id = n.actor_id
-       WHERE n.recipient_id = $1
-       ORDER BY n.created_at DESC
-       LIMIT $2`,
-      [recipientId, limit]
-    );
+    let res;
+    try {
+      res = await query(
+        `SELECT
+           n.id, n.type, n.read_at, n.created_at, n.video_id, n.comment_id,
+           n.conversation_id,
+           p.id AS actor_id, p.username, p.display_name, p.avatar_url
+         FROM gamer_notifications n
+         JOIN gamer_profiles p ON p.id = n.actor_id
+         WHERE n.recipient_id = $1
+         ORDER BY n.created_at DESC
+         LIMIT $2`,
+        [recipientId, limit]
+      );
+    } catch (err) {
+      // conversation_id arrives with migration 009; keep existing
+      // notifications working before it is applied.
+      const msg = err instanceof Error ? err.message : "";
+      if (!msg.includes("conversation_id")) throw err;
+      res = await query(
+        `SELECT
+           n.id, n.type, n.read_at, n.created_at, n.video_id, n.comment_id,
+           NULL AS conversation_id,
+           p.id AS actor_id, p.username, p.display_name, p.avatar_url
+         FROM gamer_notifications n
+         JOIN gamer_profiles p ON p.id = n.actor_id
+         WHERE n.recipient_id = $1
+         ORDER BY n.created_at DESC
+         LIMIT $2`,
+        [recipientId, limit]
+      );
+    }
     return res.rows.map((r) => ({
       id: String(r.id),
       type: r.type as NotificationType,
@@ -96,6 +123,7 @@ export async function listNotifications(
       },
       videoId: r.video_id ? String(r.video_id) : null,
       commentId: r.comment_id ? String(r.comment_id) : null,
+      conversationId: r.conversation_id ? String(r.conversation_id) : null,
     }));
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";

@@ -1,29 +1,43 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
+import {
+  DmError,
+  countUnreadMessages,
+  listConversations,
+  requireCurrentProfile,
+} from "@/lib/direct-messages";
+import { MessagesInbox } from "@/components/MessagesInbox";
 
 export const metadata = { title: "Messages" };
 
-export default function Page() {
-  return (
-    <div className="space-y-4 pb-4">
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight text-white">Messages</h1>
-        <p className="mt-1 text-sm text-[#8a8a8a]">
-          Phase 1 placeholder route. Full features will connect to Neon Auth
-          and live data in a later phase.
-        </p>
-      </header>
-      <div className="rounded-xl border border-[#2a2a2a] bg-[#121212] p-6">
-        <p className="text-sm text-[#c8c8c8]">
-          This section is ready for real data. Sample content only — nothing here
-          is live activity.
-        </p>
-        <Link
-          href="/"
-          className="mt-4 inline-block text-sm font-medium text-[#FF3038] hover:text-white"
-        >
-          Back to Home
-        </Link>
+export default async function MessagesPage() {
+  const me = await requireCurrentProfile();
+  if (!me) {
+    redirect("/auth/sign-in");
+  }
+
+  let conversations;
+  let unread;
+  try {
+    [conversations, unread] = await Promise.all([
+      listConversations(me.id),
+      countUnreadMessages(me.id),
+    ]);
+  } catch (err) {
+    const message =
+      err instanceof DmError
+        ? err.message
+        : "Could not load messages. Try again.";
+    return (
+      <div className="mx-auto max-w-lg rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-8 text-center text-sm text-red-200">
+        {message}
       </div>
-    </div>
+    );
+  }
+
+  return (
+    <MessagesInbox
+      initialConversations={conversations}
+      initialUnread={unread}
+    />
   );
 }
