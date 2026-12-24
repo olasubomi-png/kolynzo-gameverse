@@ -4,10 +4,13 @@ import { verifyProviderAccess } from "@/lib/live-streams";
 /**
  * Media-server auth callback (e.g. MediaMTX `authMethod: http`).
  *
- * The media server POSTs { action, path, user, pass, query } where
- * path is "live/<publicId>" (or just "<publicId>") and pass is the
- * secret stream key. Publish is allowed only for a live stream with a
- * matching key hash; read is allowed while the stream is live.
+ * The media server POSTs { action, path, user, password, query } where
+ * path is "live/<publicId>" (or just "<publicId>"). MediaMTX sends an
+ * empty `password` field and carries the real credentials in `query`
+ * ("user=<publicId>&pass=<secret>", verified against MediaMTX v1.23
+ * locally), so the stream key is read from the first non-empty of
+ * pass/password/streamKey/query. Publish is allowed only for a live
+ * stream with a matching key hash; read is allowed while live.
  *
  * If STREAM_AUTH_WEBHOOK_SECRET is set, the callback must present it
  * as `?secret=` in the configured auth URL or an
@@ -38,13 +41,15 @@ export async function POST(req: NextRequest) {
     publicId = body.path.split("/").filter(Boolean).pop() || "";
   } else if (typeof body.user === "string") publicId = body.user;
 
-  let streamKey: string | null = null;
-  if (typeof body.pass === "string") streamKey = body.pass;
-  else if (typeof body.password === "string") streamKey = body.password;
-  else if (typeof body.streamKey === "string") streamKey = body.streamKey;
-  else if (typeof body.query === "string") {
-    streamKey = new URLSearchParams(body.query).get("pass");
-  }
+  const queryPass =
+    typeof body.query === "string"
+      ? new URLSearchParams(body.query).get("pass")
+      : null;
+  const streamKey =
+    [body.pass, body.password, body.streamKey, queryPass].find(
+      (value): value is string =>
+        typeof value === "string" && value.length > 0,
+    ) ?? null;
 
   const allowed = await verifyProviderAccess({ publicId, streamKey, action });
   if (!allowed) {

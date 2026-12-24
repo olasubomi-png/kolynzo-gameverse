@@ -167,3 +167,34 @@ callback verifies against the stored hash.
    notification.
 6. Repeat with the Android companion app once it exists (gameplay
    capture, mic/game audio, screen-lock behaviour, network switch).
+
+## Local MediaMTX test (verified 2026-12-24)
+
+MediaMTX v1.23.0 was run locally with the HTTP auth config above
+(pointing at a mock callback with the same rules as
+`/api/live/provider-auth`) and tested with an ffmpeg test-pattern
+publisher, which stands in for OBS:
+
+- Publish with a wrong key: rejected (`authentication failed`).
+- Publish with the correct key
+  (`rtmp://127.0.0.1:1935/live/<id>?user=<id>&pass=<secret>`):
+  accepted; MediaMTX reported the stream online with H264 + AAC.
+- HLS playback at
+  `http://127.0.0.1:8888/live/<id>/index.m3u8` served a 1280x720@30
+  playlist, and a frame extracted from the HLS stream confirmed real
+  video end to end through the media server.
+- Important payload detail: MediaMTX sends an empty `password`
+  field in the auth callback and carries credentials in `query`
+  (`user=...&pass=...`). `/api/live/provider-auth` reads the key
+  from the query when the password field is empty.
+- For local website testing, the env values are e.g.
+  `STREAM_RTMP_INGEST_BASE=rtmp://127.0.0.1:1935/live` and
+  `STREAM_HLS_PLAYBACK_TEMPLATE=http://127.0.0.1:8888/live/{streamId}/index.m3u8`.
+  Note HLS uses a cookie check redirect; browsers and hls.js handle
+  it, plain `curl` needs `-L` with a cookie jar.
+
+This verifies the media-server pipeline only. Real broadcasting on
+the website still requires migration 010 applied, a reachable
+MediaMTX (local Docker for LAN/OBS testing or a VPS for production),
+the `STREAM_*` env vars set, and the checklist above with OBS and
+two real accounts.
